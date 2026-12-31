@@ -1,0 +1,2022 @@
+diff --git a/changelog.d/task13-front-page.md b/changelog.d/task13-front-page.md
+new file mode 100644
+index 00000000..3a139d08
+--- /dev/null
++++ b/changelog.d/task13-front-page.md
+@@ -0,0 +1,3 @@
++### Added
++
++- Desktop users can enable Front Page in an agent’s thread menu. It highlights that agent’s title and shows a preview of agent and channel tabs with a Switch button. The preview shows the current plan step or progress note, an open question, and the last reply. Each thread tab shows a work label, such as Working, Needs you, Blocked or Done. Turn it off in the same menu.
+\ No newline at end of file
+diff --git a/packages/brand/src/tokens.css b/packages/brand/src/tokens.css
+index 1faccf5a..72887dc0 100644
+--- a/packages/brand/src/tokens.css
++++ b/packages/brand/src/tokens.css
+@@ -115,6 +115,11 @@
+   --openbot-spreadsheet-tab-active: #d3e3fd;
+   --openbot-spreadsheet-danger-text: #c0141d;
+ 
++  --openbot-front-page-stock: #fbf4e3;
++  --openbot-front-page-ink: #24211d;
++  --openbot-front-page-red: #b6381d;
++  --openbot-front-page-gold: #ffda83;
++  --openbot-front-page-bar: #272522;
+   --openbot-paper: #f0f0f0;
+   --openbot-paper-text: #141414;
+   --openbot-paper-text-muted: rgba(20, 20, 20, 0.52);
+diff --git a/packages/contracts/src/ipc-chat-channels.ts b/packages/contracts/src/ipc-chat-channels.ts
+index c6bb515e..d8dbb6e4 100644
+--- a/packages/contracts/src/ipc-chat-channels.ts
++++ b/packages/contracts/src/ipc-chat-channels.ts
+@@ -172,6 +172,8 @@ export interface ChannelHistoryScope {
+ export type ChannelTaskState = "queued" | "running" | "waiting" | "paused" | "completed" | "failed" | "cancelled";
+ 
+ export interface ChannelTask {
++  /** Read-side projection of the running assignment at this task revision. */
++  activeTurnId?: string;
+   retry?: ChannelRetry | undefined;
+   id: string;
+   channelId: string;
+@@ -463,6 +465,7 @@ export function isChannelTask(value: unknown): value is ChannelTask {
+     isIdentifier(value.id) &&
+     isIdentifier(value.channelId) &&
+     isIdentifier(value.rootTaskId) &&
++    (value.activeTurnId === undefined || isIdentifier(value.activeTurnId)) &&
+     (value.parentTaskId === null || isIdentifier(value.parentTaskId)) &&
+     (value.ownerAgentId === null || isIdentifier(value.ownerAgentId)) &&
+     isIdentifier(value.requestMessageId) &&
+diff --git a/packages/contracts/src/ipc-conversation-plan.ts b/packages/contracts/src/ipc-conversation-plan.ts
+index 6a822225..16607553 100644
+--- a/packages/contracts/src/ipc-conversation-plan.ts
++++ b/packages/contracts/src/ipc-conversation-plan.ts
+@@ -15,6 +15,8 @@ export interface ConversationPlanStep {
+ }
+ 
+ export interface ConversationPlan {
++  /** Short host-redacted text from the current in-progress step. */
++  currentTaskLine?: string;
+   explanation: string | null;
+   steps: ConversationPlanStep[];
+ }
+@@ -27,6 +29,7 @@ export function isConversationPlan(value: unknown): value is ConversationPlan {
+   return (
+     isDynamicRecord(value) &&
+     (value.explanation === null || isBoundedString(value.explanation, EXPLANATION_LIMIT)) &&
++    (value.currentTaskLine === undefined || isBoundedString(value.currentTaskLine, 180)) &&
+     Array.isArray(value.steps) &&
+     value.steps.length <= CONVERSATION_PLAN_STEP_LIMIT &&
+     value.steps.every(isConversationPlanStep)
+diff --git a/packages/i18n/src/messages/ar/conversation.ts b/packages/i18n/src/messages/ar/conversation.ts
+index 45684b19..aaf6d1f5 100644
+--- a/packages/i18n/src/messages/ar/conversation.ts
++++ b/packages/i18n/src/messages/ar/conversation.ts
+@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
+ import type { messages as source } from "../en/conversation";
+ 
+ export const messages = {
++  "conversation.frontPage.enable": "تفعيل Front Page مع {name} بصفته GCT-Master",
++  "conversation.frontPage.disable": "إيقاف Front Page",
++  "conversation.frontPage.preview": "معاينة المحادثة",
++  "conversation.frontPage.current": "المحادثة الحالية",
++  "conversation.frontPage.switch": "انتقال",
++  "conversation.frontPage.switchTo": "الانتقال إلى {title}",
++  "conversation.frontPage.idle": "خامل",
+   "conversation.globalSearch.title": "البحث في OpenBot",
+   "conversation.globalSearch.filter": "تصفية النتائج",
+   "conversation.globalSearch.tab.all": "الكل",
+diff --git a/packages/i18n/src/messages/de/conversation.ts b/packages/i18n/src/messages/de/conversation.ts
+index 1673ce52..cec4fee1 100644
+--- a/packages/i18n/src/messages/de/conversation.ts
++++ b/packages/i18n/src/messages/de/conversation.ts
+@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
+ import type { messages as source } from "../en/conversation";
+ 
+ export const messages = {
++  "conversation.frontPage.enable": "Front Page mit {name} als GCT-Master aktivieren",
++  "conversation.frontPage.disable": "Front Page deaktivieren",
++  "conversation.frontPage.preview": "Thread-Vorschau",
++  "conversation.frontPage.current": "Aktueller Thread",
++  "conversation.frontPage.switch": "Wechseln",
++  "conversation.frontPage.switchTo": "Zu {title} wechseln",
++  "conversation.frontPage.idle": "Inaktiv",
+   "conversation.globalSearch.title": "OpenBot durchsuchen",
+   "conversation.globalSearch.filter": "Ergebnisse filtern",
+   "conversation.globalSearch.tab.all": "Alle",
+diff --git a/packages/i18n/src/messages/en/conversation.ts b/packages/i18n/src/messages/en/conversation.ts
+index 80853d6f..cabd373a 100644
+--- a/packages/i18n/src/messages/en/conversation.ts
++++ b/packages/i18n/src/messages/en/conversation.ts
+@@ -1,6 +1,13 @@
+ import { defineMessages } from "../../message";
+ 
+ export const messages = defineMessages("conversation", {
++  "conversation.frontPage.enable": "Enable Front Page with {name} as GCT-Master",
++  "conversation.frontPage.disable": "Turn off Front Page",
++  "conversation.frontPage.preview": "Thread preview",
++  "conversation.frontPage.current": "Current thread",
++  "conversation.frontPage.switch": "Switch",
++  "conversation.frontPage.switchTo": "Switch to {title}",
++  "conversation.frontPage.idle": "Idle",
+   "conversation.globalSearch.title": "Search OpenBot",
+   "conversation.globalSearch.filter": "Filter results",
+   "conversation.globalSearch.tab.all": "All",
+diff --git a/packages/i18n/src/messages/es/conversation.ts b/packages/i18n/src/messages/es/conversation.ts
+index e299e8a4..04e77a07 100644
+--- a/packages/i18n/src/messages/es/conversation.ts
++++ b/packages/i18n/src/messages/es/conversation.ts
+@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
+ import type { messages as source } from "../en/conversation";
+ 
+ export const messages = {
++  "conversation.frontPage.enable": "Activar Front Page con {name} como GCT-Master",
++  "conversation.frontPage.disable": "Desactivar Front Page",
++  "conversation.frontPage.preview": "Vista previa del hilo",
++  "conversation.frontPage.current": "Hilo actual",
++  "conversation.frontPage.switch": "Cambiar",
++  "conversation.frontPage.switchTo": "Cambiar a {title}",
++  "conversation.frontPage.idle": "Inactivo",
+   "conversation.globalSearch.title": "Buscar en OpenBot",
+   "conversation.globalSearch.filter": "Filtrar los resultados",
+   "conversation.globalSearch.tab.all": "Todo",
+diff --git a/packages/i18n/src/messages/fr/conversation.ts b/packages/i18n/src/messages/fr/conversation.ts
+index 17b292d5..56a4bbe8 100644
+--- a/packages/i18n/src/messages/fr/conversation.ts
++++ b/packages/i18n/src/messages/fr/conversation.ts
+@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
+ import type { messages as source } from "../en/conversation";
+ 
+ export const messages = {
++  "conversation.frontPage.enable": "Activer Front Page avec {name} comme GCT-Master",
++  "conversation.frontPage.disable": "Désactiver Front Page",
++  "conversation.frontPage.preview": "Aperçu du fil",
++  "conversation.frontPage.current": "Fil actuel",
++  "conversation.frontPage.switch": "Ouvrir",
++  "conversation.frontPage.switchTo": "Ouvrir {title}",
++  "conversation.frontPage.idle": "Inactif",
+   "conversation.globalSearch.title": "Rechercher dans OpenBot",
+   "conversation.globalSearch.filter": "Filtrer les résultats",
+   "conversation.globalSearch.tab.all": "Tout",
+diff --git a/packages/i18n/src/messages/he/conversation.ts b/packages/i18n/src/messages/he/conversation.ts
+index 6e5df494..479927fc 100644
+--- a/packages/i18n/src/messages/he/conversation.ts
++++ b/packages/i18n/src/messages/he/conversation.ts
+@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
+ import type { messages as source } from "../en/conversation";
+ 
+ export const messages = {
++  "conversation.frontPage.enable": "הפעלת Front Page עם {name} בתפקיד GCT-Master",
++  "conversation.frontPage.disable": "כיבוי Front Page",
++  "conversation.frontPage.preview": "תצוגה מקדימה של השרשור",
++  "conversation.frontPage.current": "השרשור הנוכחי",
++  "conversation.frontPage.switch": "מעבר",
++  "conversation.frontPage.switchTo": "מעבר אל {title}",
++  "conversation.frontPage.idle": "לא פעיל",
+   "conversation.globalSearch.title": "חיפוש ב-OpenBot",
+   "conversation.globalSearch.filter": "סינון תוצאות",
+   "conversation.globalSearch.tab.all": "הכול",
+diff --git a/packages/i18n/src/messages/id/conversation.ts b/packages/i18n/src/messages/id/conversation.ts
+index 0b215024..8b30f09f 100644
+--- a/packages/i18n/src/messages/id/conversation.ts
++++ b/packages/i18n/src/messages/id/conversation.ts
+@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
+ import type { messages as source } from "../en/conversation";
+ 
+ export const messages = {
++  "conversation.frontPage.enable": "Aktifkan Front Page dengan {name} sebagai GCT-Master",
++  "conversation.frontPage.disable": "Nonaktifkan Front Page",
++  "conversation.frontPage.preview": "Pratinjau utas",
++  "conversation.frontPage.current": "Utas saat ini",
++  "conversation.frontPage.switch": "Beralih",
++  "conversation.frontPage.switchTo": "Beralih ke {title}",
++  "conversation.frontPage.idle": "Tidak aktif",
+   "conversation.globalSearch.title": "Cari di OpenBot",
+   "conversation.globalSearch.filter": "Filter hasil",
+   "conversation.globalSearch.tab.all": "Semua",
+diff --git a/packages/i18n/src/messages/it/conversation.ts b/packages/i18n/src/messages/it/conversation.ts
+index d5eadb39..a2b1fd66 100644
+--- a/packages/i18n/src/messages/it/conversation.ts
++++ b/packages/i18n/src/messages/it/conversation.ts
+@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
+ import type { messages as source } from "../en/conversation";
+ 
+ export const messages = {
++  "conversation.frontPage.enable": "Attiva Front Page con {name} come GCT-Master",
++  "conversation.frontPage.disable": "Disattiva Front Page",
++  "conversation.frontPage.preview": "Anteprima del thread",
++  "conversation.frontPage.current": "Thread attuale",
++  "conversation.frontPage.switch": "Apri",
++  "conversation.frontPage.switchTo": "Apri {title}",
++  "conversation.frontPage.idle": "Inattivo",
+   "conversation.globalSearch.title": "Ricerca in OpenBot",
+   "conversation.globalSearch.filter": "Filtra risultati",
+   "conversation.globalSearch.tab.all": "Tutto",
+diff --git a/packages/i18n/src/messages/ja/conversation.ts b/packages/i18n/src/messages/ja/conversation.ts
+index 3871991e..674fd847 100644
+--- a/packages/i18n/src/messages/ja/conversation.ts
++++ b/packages/i18n/src/messages/ja/conversation.ts
+@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
+ import type { messages as source } from "../en/conversation";
+ 
+ export const messages = {
++  "conversation.frontPage.enable": "{name} を GCT-Master として Front Page を有効にする",
++  "conversation.frontPage.disable": "Front Page を無効にする",
++  "conversation.frontPage.preview": "スレッドのプレビュー",
++  "conversation.frontPage.current": "現在のスレッド",
++  "conversation.frontPage.switch": "切り替え",
++  "conversation.frontPage.switchTo": "{title} に切り替え",
++  "conversation.frontPage.idle": "待機中",
+   "conversation.globalSearch.title": "OpenBot を検索",
+   "conversation.globalSearch.filter": "結果を絞り込む",
+   "conversation.globalSearch.tab.all": "すべて",
+diff --git a/packages/i18n/src/messages/ko/conversation.ts b/packages/i18n/src/messages/ko/conversation.ts
+index 53a80eb9..3017707d 100644
+--- a/packages/i18n/src/messages/ko/conversation.ts
++++ b/packages/i18n/src/messages/ko/conversation.ts
+@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
+ import type { messages as source } from "../en/conversation";
+ 
+ export const messages = {
++  "conversation.frontPage.enable": "{name}을(를) GCT-Master로 지정하고 Front Page 켜기",
++  "conversation.frontPage.disable": "Front Page 끄기",
++  "conversation.frontPage.preview": "스레드 미리 보기",
++  "conversation.frontPage.current": "현재 스레드",
++  "conversation.frontPage.switch": "전환",
++  "conversation.frontPage.switchTo": "{title}(으)로 전환",
++  "conversation.frontPage.idle": "대기 중",
+   "conversation.globalSearch.title": "OpenBot 검색",
+   "conversation.globalSearch.filter": "결과 필터",
+   "conversation.globalSearch.tab.all": "전체",
+diff --git a/packages/i18n/src/messages/nl/conversation.ts b/packages/i18n/src/messages/nl/conversation.ts
+index bd37cbb1..f885a914 100644
+--- a/packages/i18n/src/messages/nl/conversation.ts
++++ b/packages/i18n/src/messages/nl/conversation.ts
+@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
+ import type { messages as source } from "../en/conversation";
+ 
+ export const messages = {
++  "conversation.frontPage.enable": "Front Page inschakelen met {name} als GCT-Master",
++  "conversation.frontPage.disable": "Front Page uitschakelen",
++  "conversation.frontPage.preview": "Threadvoorbeeld",
++  "conversation.frontPage.current": "Huidige thread",
++  "conversation.frontPage.switch": "Wisselen",
++  "conversation.frontPage.switchTo": "Naar {title} gaan",
++  "conversation.frontPage.idle": "Inactief",
+   "conversation.globalSearch.title": "Zoeken in OpenBot",
+   "conversation.globalSearch.filter": "Resultaten filteren",
+   "conversation.globalSearch.tab.all": "Alles",
+diff --git a/packages/i18n/src/messages/pl/conversation.ts b/packages/i18n/src/messages/pl/conversation.ts
+index 67c2c138..20bb9af5 100644
+--- a/packages/i18n/src/messages/pl/conversation.ts
++++ b/packages/i18n/src/messages/pl/conversation.ts
+@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
+ import type { messages as source } from "../en/conversation";
+ 
+ export const messages = {
++  "conversation.frontPage.enable": "Włącz Front Page z agentem {name} jako GCT-Master",
++  "conversation.frontPage.disable": "Wyłącz Front Page",
++  "conversation.frontPage.preview": "Podgląd wątku",
++  "conversation.frontPage.current": "Bieżący wątek",
++  "conversation.frontPage.switch": "Przełącz",
++  "conversation.frontPage.switchTo": "Przełącz na {title}",
++  "conversation.frontPage.idle": "Bezczynny",
+   "conversation.globalSearch.title": "Szukaj w OpenBot",
+   "conversation.globalSearch.filter": "Filtruj wyniki",
+   "conversation.globalSearch.tab.all": "Wszystko",
+diff --git a/packages/i18n/src/messages/pt/conversation.ts b/packages/i18n/src/messages/pt/conversation.ts
+index 200f584a..66f2d4fd 100644
+--- a/packages/i18n/src/messages/pt/conversation.ts
++++ b/packages/i18n/src/messages/pt/conversation.ts
+@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
+ import type { messages as source } from "../en/conversation";
+ 
+ export const messages = {
++  "conversation.frontPage.enable": "Ativar Front Page com {name} como GCT-Master",
++  "conversation.frontPage.disable": "Desativar Front Page",
++  "conversation.frontPage.preview": "Prévia da conversa",
++  "conversation.frontPage.current": "Conversa atual",
++  "conversation.frontPage.switch": "Abrir",
++  "conversation.frontPage.switchTo": "Abrir {title}",
++  "conversation.frontPage.idle": "Inativo",
+   "conversation.globalSearch.title": "Pesquisar no OpenBot",
+   "conversation.globalSearch.filter": "Filtrar os resultados",
+   "conversation.globalSearch.tab.all": "Todos",
+diff --git a/packages/i18n/src/messages/ru/conversation.ts b/packages/i18n/src/messages/ru/conversation.ts
+index dc32c3d7..d237d235 100644
+--- a/packages/i18n/src/messages/ru/conversation.ts
++++ b/packages/i18n/src/messages/ru/conversation.ts
+@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
+ import type { messages as source } from "../en/conversation";
+ 
+ export const messages = {
++  "conversation.frontPage.enable": "Включить Front Page с {name} в роли GCT-Master",
++  "conversation.frontPage.disable": "Выключить Front Page",
++  "conversation.frontPage.preview": "Предпросмотр ветки",
++  "conversation.frontPage.current": "Текущая ветка",
++  "conversation.frontPage.switch": "Перейти",
++  "conversation.frontPage.switchTo": "Перейти в {title}",
++  "conversation.frontPage.idle": "Нет задач",
+   "conversation.globalSearch.title": "Поиск в OpenBot",
+   "conversation.globalSearch.filter": "Отфильтровать результаты",
+   "conversation.globalSearch.tab.all": "Все",
+diff --git a/packages/i18n/src/messages/th/conversation.ts b/packages/i18n/src/messages/th/conversation.ts
+index 490dba5e..3aaf165f 100644
+--- a/packages/i18n/src/messages/th/conversation.ts
++++ b/packages/i18n/src/messages/th/conversation.ts
+@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
+ import type { messages as source } from "../en/conversation";
+ 
+ export const messages = {
++  "conversation.frontPage.enable": "เปิด Front Page โดยใช้ {name} เป็น GCT-Master",
++  "conversation.frontPage.disable": "ปิด Front Page",
++  "conversation.frontPage.preview": "ตัวอย่างเธรด",
++  "conversation.frontPage.current": "เธรดปัจจุบัน",
++  "conversation.frontPage.switch": "สลับ",
++  "conversation.frontPage.switchTo": "สลับไปที่ {title}",
++  "conversation.frontPage.idle": "ว่าง",
+   "conversation.globalSearch.title": "ค้นหาใน OpenBot",
+   "conversation.globalSearch.filter": "กรองผลลัพธ์",
+   "conversation.globalSearch.tab.all": "ทั้งหมด",
+diff --git a/packages/i18n/src/messages/tr/conversation.ts b/packages/i18n/src/messages/tr/conversation.ts
+index dd1284e9..49e6f04b 100644
+--- a/packages/i18n/src/messages/tr/conversation.ts
++++ b/packages/i18n/src/messages/tr/conversation.ts
+@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
+ import type { messages as source } from "../en/conversation";
+ 
+ export const messages = {
++  "conversation.frontPage.enable": "{name} GCT-Master olacak şekilde Front Page'i aç",
++  "conversation.frontPage.disable": "Front Page'i kapat",
++  "conversation.frontPage.preview": "Sohbet önizlemesi",
++  "conversation.frontPage.current": "Geçerli sohbet",
++  "conversation.frontPage.switch": "Geç",
++  "conversation.frontPage.switchTo": "{title} sohbetine geç",
++  "conversation.frontPage.idle": "Boşta",
+   "conversation.globalSearch.title": "OpenBot'ta ara",
+   "conversation.globalSearch.filter": "Sonuçları süz",
+   "conversation.globalSearch.tab.all": "Hepsi",
+diff --git a/packages/i18n/src/messages/zh/conversation.ts b/packages/i18n/src/messages/zh/conversation.ts
+index b80570ec..c45d0feb 100644
+--- a/packages/i18n/src/messages/zh/conversation.ts
++++ b/packages/i18n/src/messages/zh/conversation.ts
+@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
+ import type { messages as source } from "../en/conversation";
+ 
+ export const messages = {
++  "conversation.frontPage.enable": "以 {name} 为 GCT-Master 启用 Front Page",
++  "conversation.frontPage.disable": "关闭 Front Page",
++  "conversation.frontPage.preview": "对话预览",
++  "conversation.frontPage.current": "当前对话",
++  "conversation.frontPage.switch": "切换",
++  "conversation.frontPage.switchTo": "切换到{title}",
++  "conversation.frontPage.idle": "空闲",
+   "conversation.globalSearch.title": "在 OpenBot 中搜索",
+   "conversation.globalSearch.filter": "过滤结果",
+   "conversation.globalSearch.tab.all": "所有",
+diff --git a/packages/ui/package.json b/packages/ui/package.json
+index f415f171..156e0b13 100644
+--- a/packages/ui/package.json
++++ b/packages/ui/package.json
+@@ -176,6 +176,7 @@
+     "./features/conversation/threads/AgentThreadView": "./src/features/conversation/threads/AgentThreadView.tsx",
+     "./features/conversation/threads/BranchDivider": "./src/features/conversation/threads/BranchDivider.tsx",
+     "./features/conversation/threads/ThreadHeader": "./src/features/conversation/threads/ThreadHeader.tsx",
++    "./features/conversation/threads/ThreadStatusMark": "./src/features/conversation/threads/ThreadStatusMark.tsx",
+     "./features/conversation/threads/ThreadsPane": "./src/features/conversation/threads/ThreadsPane.tsx",
+     "./features/conversation/threads/thread-items": "./src/features/conversation/threads/thread-items.ts",
+     "./features/conversation/threads/thread-types": "./src/features/conversation/threads/thread-types.ts",
+diff --git a/packages/ui/src/features/conversation/ConversationHeader.tsx b/packages/ui/src/features/conversation/ConversationHeader.tsx
+index 07937a24..fdef1563 100644
+--- a/packages/ui/src/features/conversation/ConversationHeader.tsx
++++ b/packages/ui/src/features/conversation/ConversationHeader.tsx
+@@ -23,6 +23,8 @@ export interface ConversationHeaderProps {
+   remoteControl?: ConversationHeaderRemoteControl | undefined;
+   pinnedMessages?: PinnedMessagesProps | undefined;
+   threads?: JSX.Element | undefined;
++  threadPreview?: JSX.Element | undefined;
++  goldTitle?: boolean | undefined;
+   titleSelected?: boolean | undefined;
+ }
+ 
+@@ -243,6 +245,8 @@ export function ConversationHeader(props: ConversationHeaderProps) {
+               size="sm"
+               type="button"
+               class="conversation-title no-drag"
++              data-front-gold={props.goldTitle || undefined}
++              aria-current={props.goldTitle && props.titleSelected ? "page" : undefined}
+               data-tab={titleTab()}
+               data-selected={titleSelected()}
+               aria-label={props.onOpenChat ? t("conversation.header.mainChat") : t("conversation.header.settings")}
+@@ -305,6 +309,7 @@ export function ConversationHeader(props: ConversationHeaderProps) {
+         </Show>
+         <Show when={props.pinnedMessages}>{(pins) => <PinnedMessages {...pins()} />}</Show>
+       </div>
++      {props.threadPreview}
+       <Show when={(props.agent || props.title) && titleTab() !== undefined}>
+         <TabShape
+           selected='.conversation-title[data-tab][data-selected], .agent-threads-tab[aria-selected="true"], .agent-threads-switcher'
+diff --git a/packages/ui/src/features/conversation/styles/agent-threads.css b/packages/ui/src/features/conversation/styles/agent-threads.css
+index 0569f67e..075bbb92 100644
+--- a/packages/ui/src/features/conversation/styles/agent-threads.css
++++ b/packages/ui/src/features/conversation/styles/agent-threads.css
+@@ -185,6 +185,21 @@
+   text-overflow: ellipsis;
+ }
+ 
++.agent-threads-tab.ui-sliding-tabs-trigger:has(.agent-threads-tab-label) {
++  width: 240px;
++  min-width: 160px;
++  max-width: 240px;
++}
++
++.agent-threads-tab-label {
++  flex: none;
++  margin-inline-start: auto;
++  padding-inline: var(--openbot-space-1-5);
++  border: 1px solid currentcolor;
++  border-radius: var(--openbot-radius-pill);
++  font-size: var(--openbot-text-xs);
++}
++
+ .agent-threads-title-numbered {
+   display: flex;
+   white-space: nowrap;
+diff --git a/packages/ui/src/features/conversation/threads/ThreadHeader.tsx b/packages/ui/src/features/conversation/threads/ThreadHeader.tsx
+index 6b3ff723..f900d4ea 100644
+--- a/packages/ui/src/features/conversation/threads/ThreadHeader.tsx
++++ b/packages/ui/src/features/conversation/threads/ThreadHeader.tsx
+@@ -96,7 +96,7 @@ function ThreadRow(props: ThreadHeaderProps) {
+       const room = pickerRoom(header);
+       const free = width - start - 2 * (button + 3) + room;
+       setMode(rowMode(free));
+-      const title = group.firstElementChild;
++      const title = group.querySelector(".conversation-title") ?? group.firstElementChild;
+       const avatar = title?.querySelector(".agent-avatar")?.getBoundingClientRect();
+       const padding = title ? Number.parseFloat(getComputedStyle(title).paddingInlineStart) || 0 : 0;
+       const avatarEnd = avatar ? toEnd(avatar) + padding + 1 : start;
+@@ -121,6 +121,11 @@ function ThreadRow(props: ThreadHeaderProps) {
+         </Show>
+         <NewThreadButton disabled={!props.canStartNew} onNew={props.onNew} />
+       </Show>
++      <Show when={mode() !== "tabs" && props.frontPageEnabled && props.tabs.length > 0}>
++        <div class="front-page-narrow-tabs">
++          <ThreadTabs {...props} />
++        </div>
++      </Show>
+       <ThreadMenu {...props} mode={measured()} />
+       <Show when={mode() !== "tabs" && (foldMark() === undefined || foldMark() === "name")}>
+         <NewThreadButton disabled={!props.canStartNew} onNew={props.onNew} />
+@@ -132,7 +137,10 @@ function ThreadRow(props: ThreadHeaderProps) {
+ export function ThreadHeader(props: ThreadHeaderProps) {
+   const single = () => props.tabs.length === 0 && props.threads.length === 0 && props.archived.length === 0;
+   return (
+-    <Show when={!single()} fallback={<NewThreadButton disabled={!props.canStartNew} onNew={props.onNew} />}>
++    <Show
++      when={!single() || props.frontPageSetting !== undefined}
++      fallback={<NewThreadButton disabled={!props.canStartNew} onNew={props.onNew} />}
++    >
+       <ThreadRow {...props} />
+     </Show>
+   );
+diff --git a/packages/ui/src/features/conversation/threads/ThreadMenu.tsx b/packages/ui/src/features/conversation/threads/ThreadMenu.tsx
+index f16c5aac..0a178625 100644
+--- a/packages/ui/src/features/conversation/threads/ThreadMenu.tsx
++++ b/packages/ui/src/features/conversation/threads/ThreadMenu.tsx
+@@ -237,6 +237,18 @@ export function ThreadMenu(props: ThreadHeaderProps & { mode: ThreadRowMode }) {
+               <MessageCirclePlus aria-hidden="true" />
+               {t("conversation.threads.new")}
+             </DropdownMenu.Item>
++            <Show when={props.frontPageEnabled && props.frontPageSettingsAction}>
++              {(action) => (
++                <DropdownMenu.Item onSelectAfterClose={() => action()()}>
++                  {t("conversation.header.settings")}
++                </DropdownMenu.Item>
++              )}
++            </Show>
++            <Show when={props.frontPageSetting}>
++              {(setting) => (
++                <DropdownMenu.Item onSelectAfterClose={() => setting().toggle()}>{setting().label}</DropdownMenu.Item>
++              )}
++            </Show>
+             <Show when={props.threads.length > 0}>
+               <DropdownMenu.Separator />
+               <ThreadMenuList {...props} preview={preview()} onActions={openRowActions} />
+diff --git a/packages/ui/src/features/conversation/threads/ThreadTabs.tsx b/packages/ui/src/features/conversation/threads/ThreadTabs.tsx
+index ec4524dc..45a97732 100644
+--- a/packages/ui/src/features/conversation/threads/ThreadTabs.tsx
++++ b/packages/ui/src/features/conversation/threads/ThreadTabs.tsx
+@@ -1,6 +1,6 @@
+ import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
+ import { sourceTextValues } from "@openbot/i18n";
+-import { Archive, ContextMenu, Input, SlidingTabs, X } from "@openbot/ui";
++import { Archive, ContextMenu, Input, SlidingTabs, useSlidingTabsFocusedKey, X } from "@openbot/ui";
+ import { useText } from "@openbot/ui/text";
+ import type { JSX } from "@solidjs/web";
+ import { createEffect, createSignal, For, flush, onSettled, Show } from "solid-js";
+@@ -10,6 +10,7 @@ import { ThreadStatusText, ThreadTabIcon, threadAttention } from "./ThreadStatus
+ import { ThreadTabGhost } from "./ThreadTabGhost";
+ import { ThreadTabMenuItems } from "./ThreadTabMenuItems";
+ import { ThreadTitle } from "./ThreadTitle";
++import { threadWorkLabel } from "./thread-items";
+ import { setCarriedThreadTab, sidePanelTabRow, swallowNextClick } from "./thread-tab-drag";
+ import { MAIN_THREAD_ID, type ThreadHeaderProps, type ThreadItem } from "./thread-types";
+ 
+@@ -44,6 +45,13 @@ function renamable(props: ThreadHeaderProps, thread: ThreadItem | undefined): bo
+   return thread?.kind === "side" && props.onRename !== undefined;
+ }
+ 
++// Keep the spot illustration with the thread when tabs move.
++function illustration(id: string): number {
++  let index = 0;
++  for (const letter of id) index = (index * 31 + letter.charCodeAt(0)) % 5;
++  return index;
++}
++
+ function ThreadTab(props: {
+   thread: ThreadItem;
+   icon: ((id: string) => JSX.Element) | undefined;
+@@ -52,8 +60,16 @@ function ThreadTab(props: {
+   onMove: (step: -1 | 1) => void;
+   onRename: () => void;
+   renaming: boolean;
++  first: boolean;
++  labelled: boolean;
+ }) {
+   const { t, format } = useText();
++  const focusedKey = useSlidingTabsFocusedKey();
++  // The main chat's key is hidden and disabled, so the first tab takes its place in the Tab order.
++  const tabStop = () => {
++    const focused = focusedKey();
++    return focused === props.thread.id || (props.first && (focused == null || focused === MAIN_THREAD_ID)) ? 0 : -1;
++  };
+   const tabTitle = () => {
+     const title = props.thread.title;
+     const time = sourceTextValues(title, "status.agent.meetThreadTitle")?.time;
+@@ -73,8 +89,10 @@ function ThreadTab(props: {
+   return (
+     <SlidingTabs.Trigger
+       value={props.thread.id}
++      tabindex={tabStop()}
+       class="agent-threads-tab no-drag"
+       data-thread-id={props.thread.id}
++      data-front-art={illustration(props.thread.id)}
+       data-attention={threadAttention(props.thread.status)}
+       data-menu-open={menuMark()}
+       data-renaming={renameMark()}
+@@ -129,6 +147,17 @@ function ThreadTab(props: {
+         <span class="sr-only">{t("conversation.threads.archived")}</span>
+       </Show>
+       <ThreadTitle class="agent-threads-tab-title" title={tabTitle()} naming={props.thread.naming} />
++      <Show when={props.labelled && threadWorkLabel(props.thread)}>
++        {(label) => (
++          <span
++            class="agent-threads-tab-label"
++            data-kind={props.thread.status.kind}
++            aria-hidden={props.thread.status.kind === "idle" ? undefined : "true"}
++          >
++            {t(label())}
++          </span>
++        )}
++      </Show>
+       <ThreadStatusText status={props.thread.status} unread={props.thread.unread} />
+     </SlidingTabs.Trigger>
+   );
+@@ -272,7 +301,7 @@ export function ThreadTabs(props: ThreadHeaderProps) {
+     const keepFocus = (event: FocusEvent) => {
+       if (performance.now() - keyAt > 500) return;
+       if (event.target instanceof Node && element.contains(event.target)) return;
+-      if (event.target instanceof Element && event.target.closest(".agent-threads-rename")) return;
++      if (event.target instanceof Element && event.target.closest(".agent-threads-rename, .front-page-strip")) return;
+       focusSelected();
+     };
+     const onPointer = () => {
+@@ -571,6 +600,7 @@ export function ThreadTabs(props: ThreadHeaderProps) {
+   const targetId = () => target()?.id ?? props.activeId;
+   const canRename = () => renamable(props, target());
+   const isMenuTarget = (id: string) => menuOpen() && menuTarget() === id;
++  const activation = (): "manual" | "automatic" => (props.frontPageEnabled ? "manual" : "automatic");
+   const openChosen = (id: string) => {
+     if (choosing) props.onOpen(id);
+   };
+@@ -591,7 +621,12 @@ export function ThreadTabs(props: ThreadHeaderProps) {
+           onContextMenu={pickTarget}
+           onPointerDown={pickTouchTarget}
+         >
+-          <SlidingTabs.Root class="agent-threads-tabs-root" value={props.activeId} onChange={openChosen}>
++          <SlidingTabs.Root
++            class="agent-threads-tabs-root"
++            activationMode={activation()}
++            value={props.activeId}
++            onChange={openChosen}
++          >
+             <SlidingTabs.List
+               ref={list}
+               class="agent-threads-tabs"
+@@ -614,6 +649,8 @@ export function ThreadTabs(props: ThreadHeaderProps) {
+                 {(thread) => (
+                   <ThreadTab
+                     thread={thread()}
++                    first={props.tabs[0]?.id === thread().id}
++                    labelled={props.frontPageEnabled === true}
+                     icon={props.tabIcon}
+                     menuOpen={isMenuTarget(thread().id)}
+                     onClose={() => closeTab(thread().id)}
+diff --git a/packages/ui/src/features/conversation/threads/thread-items.ts b/packages/ui/src/features/conversation/threads/thread-items.ts
+index fd6726a7..12aea2ad 100644
+--- a/packages/ui/src/features/conversation/threads/thread-items.ts
++++ b/packages/ui/src/features/conversation/threads/thread-items.ts
+@@ -1,4 +1,5 @@
+ import type { AgentTask } from "@openbot/contracts/ipc";
++import type { AppTextKey } from "@openbot/i18n";
+ import { isAgentTaskListed } from "@openbot/team-client/agent-tasks";
+ import type { SidebarWaitReason } from "@openbot/ui/features/sidebar/sidebar-types";
+ import { DRAFT_THREAD_ID, MAIN_THREAD_ID, type ThreadItem, type ThreadStatus } from "./thread-types";
+@@ -10,6 +11,24 @@ export function agentTaskThreadStatus(task: AgentTask, waitsFor: SidebarWaitReas
+   return task.awaitedReplies?.length ? { kind: "awaiting" } : { kind: "idle" };
+ }
+ 
++const LABEL_KEYS = {
++  working: "conversation.tasks.section.working",
++  waiting: "conversation.tasks.section.needsYou",
++  failed: "remoteDesktop.setup.state.blocked",
++  queued: "conversation.tasks.section.waiting",
++  awaiting: "conversation.tasks.section.waiting",
++  idle: "common.done",
++} as const satisfies Record<ThreadStatus["kind"], AppTextKey>;
++
++/** The short work state that a tab shows as words. */
++export function threadWorkLabel(
++  thread: ThreadItem,
++): (typeof LABEL_KEYS)[keyof typeof LABEL_KEYS] | "conversation.tasks.state.interrupted" | undefined {
++  if (thread.kind !== "side") return undefined;
++  if (thread.status.kind === "idle" && thread.stopped) return "conversation.tasks.state.interrupted";
++  return LABEL_KEYS[thread.status.kind];
++}
++
+ export function sideThreadItem(
+   task: AgentTask,
+   waitsFor: SidebarWaitReason | undefined,
+@@ -23,6 +42,7 @@ export function sideThreadItem(
+     status: agentTaskThreadStatus(task, waitsFor),
+   };
+   if (unread !== undefined) item.unread = unread;
++  if (task.state === "idle" && task.outcome === "interrupted") item.stopped = true;
+   if (task.naming === true) item.naming = true;
+   if (task.liveMeeting) item.liveMeeting = true;
+   return item;
+diff --git a/packages/ui/src/features/conversation/threads/thread-types.ts b/packages/ui/src/features/conversation/threads/thread-types.ts
+index 1675081d..d718a909 100644
+--- a/packages/ui/src/features/conversation/threads/thread-types.ts
++++ b/packages/ui/src/features/conversation/threads/thread-types.ts
+@@ -17,6 +17,8 @@ export interface ThreadItem {
+   updatedAt: string;
+   status: ThreadStatus;
+   unread?: number | undefined;
++  /** The last turn was stopped before it finished. */
++  stopped?: boolean | undefined;
+   naming?: boolean | undefined;
+   liveMeeting?: boolean;
+   stem?: ThreadStem | undefined;
+@@ -49,6 +51,9 @@ export interface FinishedThreadArchive {
+ }
+ 
+ export interface ThreadHeaderProps {
++  frontPageSettingsAction?: (() => void) | undefined;
++  frontPageEnabled?: boolean | undefined;
++  frontPageSetting?: { label: string; toggle: () => void } | undefined;
+   threads: readonly ThreadItem[];
+   tabs: readonly ThreadItem[];
+   besideIds?: readonly string[] | undefined;
+diff --git a/packages/ui/src/sliding-tabs.tsx b/packages/ui/src/sliding-tabs.tsx
+index 9e5869d1..a1ba51a3 100644
+--- a/packages/ui/src/sliding-tabs.tsx
++++ b/packages/ui/src/sliding-tabs.tsx
+@@ -60,6 +60,12 @@ function SlidingTabsTrigger(props: SlidingTabsTriggerProps) {
+   return <Tabs.Trigger {...props} class={cx("ui-sliding-tabs-trigger", props.class)} />;
+ }
+ 
++/** The key of the tab that has keyboard focus, for a trigger that sets its own tab stop. */
++export function useSlidingTabsFocusedKey() {
++  const context = useTabsContext();
++  return () => context.listState().selectionManager().focusedKey();
++}
++
+ function SlidingTabsContentSlot(props: SlidingTabsContentSlotProps) {
+   const others = omit(props, "class", "children");
+   return (
+diff --git a/src/backend/agent/turn-lifecycle.ts b/src/backend/agent/turn-lifecycle.ts
+index 90db8877..2f7a0f92 100644
+--- a/src/backend/agent/turn-lifecycle.ts
++++ b/src/backend/agent/turn-lifecycle.ts
+@@ -4739,15 +4739,20 @@ export class TurnLifecycle {
+       case PLAN_UPDATED_METHOD: {
+         if (!threadId || !agentId) return;
+         const turnId = getString(params, "turnId");
++        if (!turnId) return;
++        const running = this.#runningTurns.get(turnId);
++        if (!running || running.agentId !== agentId || running.client !== source || running.threadId !== threadId) return;
+         const plan = planFromNotification(params);
+-        if (!turnId || !this.#runningTurns.has(turnId)) return;
+         if (plan) {
+           this.#turnPlanMarks.delete(turnId);
+           this.#applyPlan(agentId, threadId, turnId, plan);
+         } else if (isRecord(params) && Array.isArray(params.plan)) {
+           this.#turnPlanMarks.set(turnId, "cleared");
+           this.#clearPlan(agentId, threadId, turnId);
+-        } else if (isRecord(params) && params.untracked === true) this.#turnPlanMarks.set(turnId, "untracked");
++        } else if (isRecord(params) && params.untracked === true) {
++          this.#turnPlanMarks.set(turnId, "untracked");
++          this.#withdrawPlanLine(this.#conversation.ensureSnapshot(agentId, threadId), turnId);
++        }
+         return;
+       }
+       case SUBAGENTS_UPDATED_METHOD: {
+@@ -9103,11 +9108,14 @@ export class TurnLifecycle {
+     const index = snapshot.messages.findIndex((candidate) => candidate.id === id);
+     const existing = index >= 0 ? snapshot.messages[index] : undefined;
+     const previousStep = conversationPlanStep(existing?.plan);
++    const current = plan.steps.find((step) => step.status === "inProgress");
++    const line = current && redactText(this.#hooks.redactMcp(current.activeText || current.text))
++      .replace(/\s+/gu, " ").trim().slice(0, 180);
+     const message: ConversationMessage = {
+       ...(existing ?? newAssistantMessage(id, turnId)),
+       itemType: CONVERSATION_PLAN_ITEM_TYPE,
+       text: conversationPlanText(plan),
+-      plan,
++      plan: line ? { ...plan, currentTaskLine: line } : plan,
+       status: "streaming",
+     };
+     if (index >= 0) snapshot.messages[index] = message;
+@@ -9609,11 +9617,22 @@ export class TurnLifecycle {
+     if (subagents) this.#applyCodexRows(parent, current, subagents);
+   }
+ 
++  #withdrawPlanLine(snapshot: ConversationSnapshot, turnId: string): void {
++    const previous = snapshot.messages.find((item) => item.id === `${turnId}:plan`);
++    if (!previous?.plan?.currentTaskLine) return;
++    const { currentTaskLine: _line, ...cleared } = previous.plan;
++    previous.plan = cleared;
++    this.#conversation.emitConversation(snapshot);
++  }
++
+   #clearPlan(agentId: string, threadId: string, turnId: string): void {
+     const snapshot = this.#conversation.ensureSnapshot(agentId, threadId);
+     const index = snapshot.messages.findIndex((candidate) => candidate.id === `${turnId}:plan`);
+     if (index < 0) return;
+-    snapshot.messages.splice(index, 1);
++    // Channel history keeps captured rows. Withdraw the headline before removing its source.
++    this.#withdrawPlanLine(snapshot, turnId);
++    const removed = snapshot.messages.findIndex((item) => item.id === `${turnId}:plan`);
++    if (removed >= 0) snapshot.messages.splice(removed, 1);
+     this.#itemTurns.delete(`${turnId}:plan`);
+     this.#conversation.emitConversation(snapshot);
+   }
+diff --git a/src/backend/channel-store.ts b/src/backend/channel-store.ts
+index a5d52414..2c3fab35 100644
+--- a/src/backend/channel-store.ts
++++ b/src/backend/channel-store.ts
+@@ -1521,6 +1521,19 @@ export class ChannelStore {
+     return page.olderCursor === null ? page : { ...page, ...this.olderExtent(channelId, page.olderCursor) };
+   }
+ 
++  #withRunningTurns(channelId: string, tasks: ChannelTask[]): ChannelTask[] {
++    if (!tasks.some((task) => task.state === "running")) return tasks;
++    const assignments = this.assignmentsInStates(channelId, ["running"]);
++    return tasks.map((task) => {
++      if (task.state !== "running" || !task.ownerAgentId) return task;
++      const matches = assignments.filter((item) =>
++        item.taskId === task.id && item.agentId === task.ownerAgentId && item.taskRevision === task.revision
++      );
++      const turnId = matches.length === 1 && matches[0]?.turnId;
++      return turnId ? { ...task, activeTurnId: turnId } : task;
++    });
++  }
++
+   shownPage(channelId: string, before?: number): ChannelPage {
+     const page = this.pageWithoutTasks(channelId, before);
+     const tasks =
+@@ -1528,7 +1541,7 @@ export class ChannelStore {
+         ? this.#newestPageTasks(channelId, page.messages)
+         : this.#shownTasks(channelId, page.messages);
+     const extent = page.olderCursor === null ? {} : this.olderExtent(channelId, page.olderCursor);
+-    return { ...page, tasks, ...extent };
++    return { ...page, tasks: this.#withRunningTurns(channelId, tasks), ...extent };
+   }
+ 
+   #newestPageTasks(channelId: string, messages: readonly ChannelMessage[]): ChannelTask[] {
+@@ -1654,7 +1667,7 @@ export class ChannelStore {
+   }
+ 
+   pageWithoutExtent(channelId: string, before?: number, limit = 100): ChannelPage {
+-    return { ...this.pageWithoutTasks(channelId, before, limit), tasks: this.tasks(channelId) };
++    return { ...this.pageWithoutTasks(channelId, before, limit), tasks: this.#withRunningTurns(channelId, this.tasks(channelId)) };
+   }
+ 
+   latestMetaWindow(
+@@ -1749,7 +1762,7 @@ export class ChannelStore {
+     const newest = kept[0];
+     return {
+       channel: this.get(channelId),
+-      tasks: this.tasks(channelId),
++      tasks: this.#withRunningTurns(channelId, this.tasks(channelId)),
+       olderCursor: hasOlder && oldest ? requiredNumberColumn(oldest, "sequence") : null,
+       throughSequence: newest ? requiredNumberColumn(newest, "sequence") : 0,
+       messageBytes,
+diff --git a/src/renderer/src/features/channels/WorkspaceChannelConversation.tsx b/src/renderer/src/features/channels/WorkspaceChannelConversation.tsx
+index bf964c41..497bbba5 100644
+--- a/src/renderer/src/features/channels/WorkspaceChannelConversation.tsx
++++ b/src/renderer/src/features/channels/WorkspaceChannelConversation.tsx
+@@ -1,3 +1,4 @@
++import { createFrontPageSource } from "../conversation/front-page-source";
+ import type { AgentStatus, BrowserTakeoverRequest, CentralAuthUser } from "@openbot/contracts/ipc";
+ import { createMemo, Show, untrack } from "solid-js";
+ import { useNavigation } from "../../navigation";
+@@ -139,6 +140,7 @@ function DesktopChannelConversation(props: {
+   const channels = useChannels();
+   const platform = usePlatform();
+   const device = () => platform.appInfo()?.platform;
++  const frontPage = createFrontPageSource(() => props.account().id);
+   const scope = useServerScope();
+   const connectors = useConnectors();
+   const { selectAgent, canOpenAgent, messageFocusRequest } = useNavigation();
+@@ -232,6 +234,7 @@ function DesktopChannelConversation(props: {
+       globalOverlayOpen={appLinks.overlayOpen()}
+       settingsRequest={view.settingsRequest()}
+       messageFocusRequest={messageFocusRequest()}
++      frontPage={frontPage}
+       onSelectAgent={selectAgent}
+       onUpdateAgent={updateAgent}
+       onSetAgentAvatar={setAgentAvatar}
+diff --git a/src/renderer/src/features/conversation/ConversationHeader.tsx b/src/renderer/src/features/conversation/ConversationHeader.tsx
+index 82fc0368..ba4ff7e2 100644
+--- a/src/renderer/src/features/conversation/ConversationHeader.tsx
++++ b/src/renderer/src/features/conversation/ConversationHeader.tsx
+@@ -16,6 +16,7 @@ import { DRAFT_THREAD_ID, MAIN_THREAD_ID } from "@openbot/ui/features/conversati
+ import { Show } from "solid-js";
+ import { actionToast } from "../../action-toast";
+ import { useConversationViewScope } from "./conversation-scope";
++import { createFrontPageHeader } from "./FrontPageHeader";
+ import { createThreadModelPicker } from "./thread-model-picker";
+ 
+ const loadAgentSettingsPanel = () => import("./AgentSettingsPanel");
+@@ -53,8 +54,10 @@ export function ConversationHeader() {
+     moveThreadToPanel,
+     startNewThread,
+   } = useConversationViewScope();
++  const frontPage = createFrontPageHeader(props);
+   const runningThreads = () => props.threads?.running ?? 0;
+   const openMainChat = () => {
++    if (frontPage.enabled()) return frontPage.openTitle;
+     const header = props.threads?.header;
+     return header && !mainShown() ? () => header.onOpen(MAIN_THREAD_ID) : undefined;
+   };
+@@ -187,6 +190,8 @@ export function ConversationHeader() {
+   return (
+     <SharedConversationHeader
+       agent={props.agent}
++      goldTitle={frontPage.enabled() && frontPage.same()}
++      threadPreview={frontPage.strip()}
+       title={
+         channel ? (
+           <channel.HeaderTitle
+@@ -249,6 +254,9 @@ export function ConversationHeader() {
+           {(threads) => (
+             <ThreadHeader
+               {...threads().header}
++              frontPageEnabled={frontPage.enabled()}
++              frontPageSetting={frontPage.setting()}
++              frontPageSettingsAction={() => setActiveRightPanel("settings")}
+               besideIds={activeRightPanel() === "thread" ? threads().side.tabs.map((thread) => thread.id) : undefined}
+               onNew={startNewThread}
+               onMoveToSide={moveThreadToPanel}
+diff --git a/src/renderer/src/features/conversation/FrontPageHeader.tsx b/src/renderer/src/features/conversation/FrontPageHeader.tsx
+new file mode 100644
+index 00000000..f30bc612
+--- /dev/null
++++ b/src/renderer/src/features/conversation/FrontPageHeader.tsx
+@@ -0,0 +1,111 @@
++import { threadWorkLabel } from "@openbot/ui/features/conversation/threads/thread-items";
++import { MAIN_THREAD_ID } from "@openbot/ui/features/conversation/threads/thread-types";
++import { useText } from "@openbot/ui/text";
++import { Show } from "solid-js";
++import type { ConversationProps } from "./conversation-types";
++import { type FrontPageDestination, FrontPageStrip } from "./FrontPageStrip";
++
++export function createFrontPageHeader(props: ConversationProps) {
++  const { t } = useText();
++  const source = () => props.frontPage;
++  const parent = () => props.channel?.parentId ?? props.channel?.id;
++  const pin = () => {
++    const data = source();
++    const id = data?.configured();
++    return data && id && props.server?.id === data.serverId() ? data.agent(id) : undefined;
++  };
++  const owner = () => props.agent?.id;
++  const same = () => Boolean(pin() && !parent() && pin()?.id === owner());
++  const enabled = () => {
++    const data = source();
++    const id = parent();
++    return Boolean(
++      pin() &&
++        props.threads &&
++        data?.ready() &&
++        props.server?.id === data.serverId() &&
++        (id ? data.channel(id) : owner() && data.agent(owner() ?? "")),
++    );
++  };
++  const setting = () => {
++    const data = source();
++    if (!data?.ready() || props.server?.id !== data.serverId()) return;
++    if (pin()) return { label: t("conversation.frontPage.disable"), toggle: () => data.configure(null) };
++    const id = owner();
++    const current = id && data.agent(id);
++    return current && !parent()
++      ? { label: t("conversation.frontPage.enable", { name: current.name }), toggle: () => data.configure(id ?? null) }
++      : undefined;
++  };
++  const scope = () =>
++    JSON.stringify([source()?.context(), parent(), owner(), pin()?.id, props.threads?.header.activeId]);
++  function destination(key: string): FrontPageDestination | undefined {
++    const data = source();
++    const header = props.threads?.header;
++    if (!data || !header || !enabled()) return;
++    if (key === "title" && !parent()) {
++      const id = owner();
++      const agent = id && data.agent(id);
++      if (!id || !agent) return;
++      return {
++        title: agent.name,
++        author: agent.name,
++        watchKey: data.mainTurn(id) ?? "",
++        watch: (update) => data.watchMain(id, update),
++        state: data.mainTurn(id) ? t("conversation.tasks.section.working") : t("conversation.frontPage.idle"),
++        current: !parent() && owner() === id && header.activeId === MAIN_THREAD_ID,
++        open: () => {
++          if (!parent() && owner() === id) header.onOpen(MAIN_THREAD_ID);
++          else props.onSelectAgent(id, MAIN_THREAD_ID);
++        },
++      };
++    }
++    const group = parent();
++    const id = key === "title" ? group : key.slice(4);
++    if (!id || (key !== "title" && !key.startsWith("tab:"))) return;
++    const item = key === "title" ? undefined : header.tabs.find((tab) => tab.id === id);
++    if (key !== "title" && !item) return;
++    const channel = group ? data.channel(group) : undefined;
++    const agentId = owner();
++    const task = !group && agentId ? data.task(agentId, id) : undefined;
++    const side = group && item ? data.channelThread(group, id) : undefined;
++    if (group && (!channel || (item && item.kind !== "draft" && !side))) return;
++    const channelWorking = channel && (item ? side?.activeTasks : channel.activeTasks);
++    if (!group && !task && item?.kind !== "draft" && item?.kind !== "archived") return;
++    const tabId = key === "title" ? MAIN_THREAD_ID : id;
++    return {
++      title: item?.title ?? channel?.name ?? "",
++      author: channel?.name ?? props.agent?.name ?? "",
++      state: item
++        ? t(threadWorkLabel(item) ?? "conversation.frontPage.idle")
++        : channel?.activeTasks
++          ? t("conversation.tasks.section.working")
++          : t("conversation.frontPage.idle"),
++      current: header.activeId === tabId,
++      brief: !group && agentId ? () => data.taskBrief(agentId, id) : undefined,
++      watchKey: group ? String(channelWorking ?? 0) : (task?.activeTurnId ?? ""),
++      accepts: channel ? (line) => channel.members.some((member) => member.agentId === line.ownerId) : undefined,
++      watch:
++        group && item?.kind !== "draft"
++          ? (update) => data.watchChannel(group, id, update)
++          : task && agentId
++            ? () => {
++                data.loadTask(agentId, id);
++              }
++            : undefined,
++      open: () => header.onOpen(tabId),
++    };
++  }
++  const open = (key: string) => destination(key)?.open();
++  return {
++    enabled,
++    setting,
++    same,
++    openTitle: () => open("title"),
++    strip: () => (
++      <Show when={enabled()}>
++        <FrontPageStrip scope={scope()} resolve={destination} open={open} />
++      </Show>
++    ),
++  };
++}
+diff --git a/src/renderer/src/features/conversation/FrontPageStrip.tsx b/src/renderer/src/features/conversation/FrontPageStrip.tsx
+new file mode 100644
+index 00000000..9cf4741d
+--- /dev/null
++++ b/src/renderer/src/features/conversation/FrontPageStrip.tsx
+@@ -0,0 +1,275 @@
++import { Button } from "@openbot/ui";
++import { useText } from "@openbot/ui/text";
++import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
++import type { FrontPageBrief } from "./front-page-brief";
++import type { FrontPageLine } from "./front-page-source";
++import "./front-page.css";
++
++export interface FrontPageDestination {
++  title: string;
++  author: string;
++  state: string;
++  brief?: (() => FrontPageBrief | undefined) | undefined;
++  current: boolean;
++  watchKey?: string | undefined;
++  accepts?: ((line: FrontPageLine) => boolean) | undefined;
++  watch?: ((update: (value?: FrontPageLine) => void) => void | (() => void)) | undefined;
++  open: () => void;
++}
++
++interface Trigger {
++  key: string;
++  element: HTMLElement;
++  scope: string;
++}
++
++export function FrontPageStrip(props: {
++  scope: string;
++  resolve: (key: string) => FrontPageDestination | undefined;
++  open: (key: string) => void;
++}) {
++  const { t, format } = useText();
++  let anchor!: HTMLSpanElement;
++  let action: HTMLButtonElement | undefined;
++  let suppressed: HTMLElement | undefined;
++  let timer: ReturnType<typeof setTimeout> | undefined;
++  const [trigger, setTrigger] = createSignal<Trigger | null>(null);
++  const [received, setReceived] = createSignal<{ trigger: Trigger; line: FrontPageLine }>();
++  const current = () => {
++    const target = trigger();
++    return target?.scope === props.scope && target.element.isConnected ? props.resolve(target.key) : undefined;
++  };
++  const cancel = () => clearTimeout(timer);
++  function close(restore = false) {
++    cancel();
++    const element = trigger()?.element;
++    setTrigger(null);
++    if (restore && element?.isConnected) {
++      suppressed = element;
++      element.focus({ preventScroll: true });
++    }
++  }
++  const watchKey = createMemo(() => {
++    const target = trigger();
++    const value = current();
++    return target && value ? JSON.stringify([target.scope, target.key, value.watchKey]) : undefined;
++  });
++  createEffect(watchKey, (key) => {
++    setReceived(undefined);
++    const target = trigger();
++    if (!key || !target) {
++      close();
++      return;
++    }
++    target.element.setAttribute("data-front-preview", "");
++    let live = true;
++    const stop = current()?.watch?.((line) => {
++      if (live && target === trigger()) setReceived(line ? { trigger: target, line } : undefined);
++    });
++    return () => {
++      live = false;
++      target.element.removeAttribute("data-front-preview");
++      stop?.();
++    };
++  });
++  const line = () => {
++    const value = received();
++    return value && value.trigger === trigger() && current()?.accepts?.(value.line) !== false ? value.line : undefined;
++  };
++  const brief = createMemo((): FrontPageBrief | undefined => line() ?? current()?.brief?.());
++  const replied = () => {
++    const at = brief()?.at;
++    const date = at ? new Date(at) : undefined;
++    return date && !Number.isNaN(date.getTime())
++      ? format.date(date, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
++      : undefined;
++  };
++  const parts = createMemo(() => {
++    const words = (current()?.title ?? "").split(/\s+/u);
++    const split = words.length > 3 ? Math.ceil(words.length / 2) : words.length;
++    return [words.slice(0, split).join(" "), words.slice(split).join(" ")] as const;
++  });
++  function activate() {
++    const target = trigger();
++    if (!target || !current()) return;
++    close(true);
++    if (target.scope === props.scope) props.open(target.key);
++  }
++  onSettled(() => {
++    const header = anchor.closest("header");
++    if (!header) return;
++    const heading = header.querySelector(".conversation-heading-group");
++    const removed = new MutationObserver(() => {
++      const target = trigger();
++      if (target && !target.element.isConnected) close();
++    });
++    if (heading) removed.observe(heading, { childList: true, subtree: true });
++    const events = new AbortController();
++    const options = { signal: events.signal };
++    const capture = { ...options, capture: true };
++    const identify = (node: EventTarget | null): Trigger | undefined => {
++      if (!(node instanceof Element) || node.closest(".agent-threads-tab-close, [data-renaming]")) return;
++      const element = node.closest<HTMLElement>(".conversation-title[data-tab], .agent-threads-tab");
++      if (!element || !header.contains(element) || element.matches(":disabled")) return;
++      const id = element.dataset.threadId;
++      const key = id ? `tab:${id}` : "title";
++      if (props.resolve(key)) return { element, key, scope: props.scope };
++    };
++    const show = (next: Trigger) => {
++      cancel();
++      if (
++        next.element !== trigger()?.element &&
++        next.element !== suppressed &&
++        next.scope === props.scope &&
++        next.element.isConnected &&
++        props.resolve(next.key)
++      )
++        setTrigger(next);
++    };
++    let previousY = 0;
++    let descending = false;
++    header.addEventListener(
++      "pointermove",
++      (event) => {
++        cancel();
++        if (event.buttons || event.pointerType === "touch" || (action && action === document.activeElement)) return;
++        const next = identify(event.target);
++        if (next?.element !== suppressed) suppressed = undefined;
++        if (previousY !== event.clientY) descending = event.clientY > previousY;
++        previousY = event.clientY;
++        if (!next || next.element === trigger()?.element) return;
++        if (!current()) {
++          show(next);
++          return;
++        }
++        // Each movement cancels the candidate, including movement through gaps.
++        timer = setTimeout(
++          () => {
++            if (next.element.matches(":hover")) show(next);
++          },
++          descending ? 280 : 150,
++        );
++      },
++      options,
++    );
++    header.addEventListener(
++      "pointerleave",
++      () => {
++        cancel();
++        suppressed = undefined;
++        if (action !== document.activeElement && !trigger()?.element.matches(":focus-visible")) close();
++      },
++      options,
++    );
++    header.addEventListener(
++      "focusin",
++      (event) => {
++        cancel();
++        const next = identify(event.target);
++        if (next) show(next);
++        else if (!(event.target instanceof Element && event.target.closest(".front-page-strip"))) close();
++      },
++      options,
++    );
++    header.addEventListener(
++      "focusout",
++      (event) => {
++        if (!(event.relatedTarget instanceof Node && header.contains(event.relatedTarget))) close();
++      },
++      options,
++    );
++    document.addEventListener(
++      "keydown",
++      (event) => {
++        if (!current()) return;
++        const origin = trigger()?.element;
++        if (event.key === "Escape") {
++          event.preventDefault();
++          event.stopPropagation();
++          close(header.contains(document.activeElement));
++        } else if (event.key === "Tab" && !event.shiftKey && document.activeElement === origin && action?.isConnected) {
++          event.preventDefault();
++          // Else the tab list's own Tab handling moves focus back to the tab.
++          event.stopPropagation();
++          action.focus();
++        } else if (event.key === "Tab" && event.shiftKey && document.activeElement === action) {
++          event.preventDefault();
++          origin?.focus();
++        } else if ((event.key === "Enter" || event.key === " ") && event.target === origin) {
++          event.preventDefault();
++          event.stopPropagation();
++          activate();
++        }
++      },
++      capture,
++    );
++    const dismiss = (event: Event) => {
++      if (event.target instanceof Element && event.target.closest(".front-page-strip")) return;
++      suppressed = identify(event.target)?.element;
++      close();
++    };
++    document.addEventListener("pointerdown", dismiss, capture);
++    document.addEventListener("click", dismiss, capture);
++    window.addEventListener("blur", () => close(), options);
++    return () => {
++      events.abort();
++      removed.disconnect();
++      cancel();
++    };
++  });
++  return (
++    <>
++      <span ref={anchor} class="front-page-anchor" hidden />
++      <Show when={current()}>
++        <section
++          class="front-page-strip no-drag"
++          data-front-art={trigger()?.element.dataset.frontArt ?? "0"}
++          aria-label={t("conversation.frontPage.preview")}
++        >
++          <div class="front-page-story">
++            <div class="front-page-byline">
++              <strong>{line()?.author ?? current()?.author}</strong>
++              <span>{brief()?.waiting ? t("conversation.tasks.section.needsYou") : current()?.state}</span>
++            </div>
++            <div class="front-page-spread">
++              <div>
++                <h2>
++                  {parts()[0]} <em>{parts()[1]}</em>
++                </h2>
++                <div class="front-page-brief" aria-live="polite">
++                  <Show when={brief()?.now}>{(text) => <p class="front-page-now">{text()}</p>}</Show>
++                  <Show when={brief()?.ask}>{(text) => <p class="front-page-ask">{text()}</p>}</Show>
++                  <Show when={brief()?.summary}>
++                    {(text) => (
++                      <p class="front-page-summary">
++                        <Show when={replied()}>{(at) => <time>{at()} </time>}</Show>
++                        {text()}
++                      </p>
++                    )}
++                  </Show>
++                </div>
++              </div>
++              <div class="front-page-art" aria-hidden="true">
++                <i />
++              </div>
++            </div>
++          </div>
++          <footer>
++            <Show when={!current()?.current} fallback={<strong>{t("conversation.frontPage.current")}</strong>}>
++              <Button
++                ref={(node: HTMLButtonElement) => {
++                  action = node;
++                }}
++                variant="ghost"
++                onClick={activate}
++                aria-label={t("conversation.frontPage.switchTo", { title: current()?.title ?? "" })}
++              >
++                {t("conversation.frontPage.switch")} →
++              </Button>
++            </Show>
++          </footer>
++        </section>
++      </Show>
++    </>
++  );
++}
+diff --git a/src/renderer/src/features/conversation/WorkspaceConversation.tsx b/src/renderer/src/features/conversation/WorkspaceConversation.tsx
+index b64a725b..524a8fa2 100644
+--- a/src/renderer/src/features/conversation/WorkspaceConversation.tsx
++++ b/src/renderer/src/features/conversation/WorkspaceConversation.tsx
+@@ -1,3 +1,4 @@
++import { createFrontPageSource } from "./front-page-source";
+ import { type AgentProviderId, isKeyOnlyProvider, isKnownAgentProvider } from "@openbot/contracts/agent-providers";
+ import {
+   type AgentModelChoice,
+@@ -88,6 +89,7 @@ import { trackUsageLimitShown, usageLimitAskFrom, usageLimitWaitFrom } from "./u
+ export function WorkspaceConversation(props: { account: () => CentralAuthUser }) {
+   const scopeIsCurrent = createScopeGuard();
+   const serverScope = useServerScope();
++  const frontPage = createFrontPageSource(() => props.account().id);
+   const platform = usePlatform();
+   const connectors = useConnectors();
+   const { servers, serversLoaded, activeServer, activeServerSupportsCapability, hostStatus } = useServers();
+@@ -721,6 +723,7 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
+         globalOverlayOpen={appLinks.overlayOpen()}
+         settingsRequest={agents.settingsRequest()}
+         messageFocusRequest={messageFocusRequest()}
++        frontPage={frontPage}
+         onSelectAgent={selectAgent}
+         agentWaits={agentWaits()}
+         teammateThreads={shownTeammateThreads()}
+diff --git a/src/renderer/src/features/conversation/conversation-types.ts b/src/renderer/src/features/conversation/conversation-types.ts
+index 3847e888..df6a5642 100644
+--- a/src/renderer/src/features/conversation/conversation-types.ts
++++ b/src/renderer/src/features/conversation/conversation-types.ts
+@@ -160,6 +160,7 @@ export interface ConversationChannelSettingsPaneProps {
+ }
+ 
+ export interface ConversationProps {
++  frontPage?: import("./front-page-source").FrontPageSource;
+   firstChat?: (() => JSX.Element) | undefined;
+   firstTasks?: readonly FirstTask[] | undefined;
+   channel?: ConversationChannelSource | undefined;
+diff --git a/src/renderer/src/features/conversation/front-page-bell.svg b/src/renderer/src/features/conversation/front-page-bell.svg
+new file mode 100644
+index 00000000..76f33cdb
+--- /dev/null
++++ b/src/renderer/src/features/conversation/front-page-bell.svg
+@@ -0,0 +1,15 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" stroke-linecap="round" stroke-linejoin="round"><g id="ink0">
++ 
++ <g id="i0-clapper" stroke="#28222b">
++  <path class="ink-main" stroke-width="4.5" fill="#ff624a" d="M41 71 C40 87 60 87 59 71Z" />
++ </g>
++ <g id="i0-bell" stroke="#28222b">
++  <path class="ink-main" stroke-width="4.5" fill="#fffaf0" d="M44 24 C42 11 58 11 56 24Z" />
++  <path class="ink-main" stroke-width="4.8" fill="#ffc044" d="M50 21 C63 21 68 33 69 47 C69.5 57 72 62 76 66 C80 70 78 74 73 74 C58 75.5 42 75 27 74 C22 74 20 70 24 66 C28 62 30.5 57 31 47 C32 33 37 21 50 21Z" />
++  <path fill="none" stroke="#fffaf0" stroke-width="3.6" d="M38 45 Q38.5 34 44 30" />
++  <g stroke-width="3.8" fill="none"><path d="M40 50 h.2 M60 50 h.2" stroke-width="6.4" /><path d="M43 58 Q50 65 57 58" /></g>
++ </g>
++ <g id="i0-rings" fill="none" stroke="#28222b" stroke-width="3.8">
++  <path d="M15 29 Q9 36 9 45 M85 29 Q91 36 91 45 M22.5 19 l-2.5 -2.5 M77.5 19 l2.5 -2.5" />
++ </g>
++</g></svg>
+diff --git a/src/renderer/src/features/conversation/front-page-board.svg b/src/renderer/src/features/conversation/front-page-board.svg
+new file mode 100644
+index 00000000..625cc343
+--- /dev/null
++++ b/src/renderer/src/features/conversation/front-page-board.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" stroke-linecap="round" stroke-linejoin="round"><g id="ink2"><g id="i2-board"><path d="M19 41Q48 42 80 40L81 72Q81 80 74 80L26 81Q20 81 20 74Z" fill="#ff624a" stroke="#28222b" stroke-width="4" class="ink-main" /><path d="M20 42L80 41V50L20 51Z" fill="#28222b" stroke="#28222b" stroke-width="3" /><path d="M31 43l-5 6h9l5-6ZM50 43l-5 6h9l5-6ZM69 42l-5 6h9l5-6Z" fill="#fffaf0" stroke="#fffaf0" stroke-width="1" /><path d="M44 57Q45 55 48 57L61 64Q64 66 60 68L46 75Q43 76 43 73Z" fill="#fffaf0" stroke="#28222b" stroke-width="3.3" /><path d="M26 61l.5 9" fill="none" stroke="#fffaf0" stroke-width="2.6" /></g><g id="i2-lid"><path d="M18 42L17 31Q43 29 78 30L80 41Z" fill="#28222b" stroke="#28222b" stroke-width="3" /><path d="M29 32l6 8h9l-6-8ZM48 32l6 7h9l-6-7ZM67 32l6 7h5l-1-7Z" fill="#fffaf0" stroke="#fffaf0" stroke-width="1" /><circle cx="23" cy="37" r="2.4" fill="#fffaf0" /></g><g id="i2-spark"><path d="M70 25l5-8M78 30l7-4M61 24l-1-8" fill="none" stroke="#b83828" stroke-width="3.8" /></g></g></svg>
+diff --git a/src/renderer/src/features/conversation/front-page-brief.test.ts b/src/renderer/src/features/conversation/front-page-brief.test.ts
+new file mode 100644
+index 00000000..03d42636
+--- /dev/null
++++ b/src/renderer/src/features/conversation/front-page-brief.test.ts
+@@ -0,0 +1,81 @@
++import type { AgentTask, ConversationMessage } from "@openbot/contracts/ipc";
++import { sideThreadItem, threadWorkLabel } from "@openbot/ui/features/conversation/threads/thread-items";
++import { describe, expect, it } from "vitest";
++import { frontPageBrief } from "./front-page-brief";
++
++const row = (value: Partial<ConversationMessage>): ConversationMessage => ({
++  id: "m",
++  turnId: "t2",
++  author: "assistant",
++  text: "",
++  createdAt: "2026-12-31T01:00:00Z",
++  status: "completed",
++  ...value,
++});
++const reply = row({ turnId: "t1", text: "**Unused code** is out. May we merge it?" });
++const note = row({ itemType: "commentary", text: "Checking the build" });
++const plan = (status: "inProgress" | "pending") =>
++  row({
++    itemType: "plan",
++    status: "streaming",
++    plan: { explanation: null, steps: [{ id: "1", text: "Run tests", status }] },
++  });
++
++describe("frontPageBrief", () => {
++  it("shows the plan step from servers without currentTaskLine, then the note", () => {
++    expect(frontPageBrief([reply, note, plan("inProgress")], "t2").now).toBe("Run tests");
++    expect(frontPageBrief([reply, note, plan("pending")], "t2").now).toBe("Checking the build");
++  });
++  it("shows the last reply and its question when idle", () => {
++    expect(frontPageBrief([reply, note])).toMatchObject({
++      now: undefined,
++      waiting: false,
++      ask: "May we merge it?",
++      summary: "Unused code is out. May we merge it?",
++    });
++  });
++  it("shows an open question, but not a secret or an answered one", () => {
++    const ask = (isSecret: boolean, resolution: null | { status: "expired" }) =>
++      row({
++        itemType: "question_prompt",
++        questionPrompt: {
++          requestId: "r",
++          resolution,
++          questions: [{ id: "q", header: "", question: "Which one?", isSecret, options: null }],
++        },
++      });
++    expect(frontPageBrief([ask(false, null)], "t2")).toMatchObject({ ask: "Which one?", waiting: true });
++    expect(frontPageBrief([ask(true, null)], "t2")).toMatchObject({ ask: undefined, waiting: true });
++    expect(frontPageBrief([ask(false, { status: "expired" })], "t2")).toMatchObject({ ask: undefined, waiting: false });
++  });
++});
++
++describe("threadWorkLabel", () => {
++  const base: AgentTask = {
++    id: "a",
++    agentId: "x",
++    threadId: "h",
++    origin: "user",
++    title: "A",
++    state: "idle",
++    outcome: "completed",
++    hold: null,
++    activeTurnId: null,
++    progress: null,
++    error: null,
++    queuedMessages: [],
++    createdAt: "",
++    updatedAt: "",
++    closedAt: null,
++  };
++  const label = (task: Partial<AgentTask>, waits?: "question") =>
++    threadWorkLabel(sideThreadItem({ ...base, ...task }, waits, 0));
++  it("names each work state", () => {
++    expect(label({ state: "running" })).toBe("conversation.tasks.section.working");
++    expect(label({ state: "running" }, "question")).toBe("conversation.tasks.section.needsYou");
++    expect(label({ outcome: "failed" })).toBe("remoteDesktop.setup.state.blocked");
++    expect(label({ outcome: "interrupted" })).toBe("conversation.tasks.state.interrupted");
++    expect(label({ state: "queued" })).toBe("conversation.tasks.section.waiting");
++    expect(label({})).toBe("common.done");
++  });
++});
+diff --git a/src/renderer/src/features/conversation/front-page-brief.ts b/src/renderer/src/features/conversation/front-page-brief.ts
+new file mode 100644
+index 00000000..258361da
+--- /dev/null
++++ b/src/renderer/src/features/conversation/front-page-brief.ts
+@@ -0,0 +1,40 @@
++import { type ConversationMessage, isAgentAnswer } from "@openbot/contracts/ipc";
++import { markdownPreviewSource, markdownPreviewText } from "@openbot/contracts/markdown-preview-text";
++
++export interface FrontPageBrief {
++  /** What the agent does at this moment, or why it stopped. */
++  now?: string | undefined;
++  /** The question that the agent asks the user. */
++  ask?: string | undefined;
++  /** The agent cannot continue before the user answers. */
++  waiting?: boolean | undefined;
++  /** The start of the last finished reply. */
++  summary?: string | undefined;
++  at?: string | undefined;
++}
++
++const LIMIT = 600;
++const plain = (text: string) => markdownPreviewText(markdownPreviewSource(text));
++
++export function frontPageBrief(messages: readonly ConversationMessage[], turn?: string | null): FrontPageBrief {
++  const own = messages.filter((item) => item.author === "assistant" && !item.senderAgentId);
++  const rows = turn ? own.filter((item) => item.turnId === turn) : [];
++  const plan = rows.findLast((item) => item.itemType === "plan")?.plan;
++  const step = plan?.steps.find((item) => item.status === "inProgress");
++  const note = rows.findLast((item) => item.itemType === "commentary" && item.text.trim());
++  // Servers without currentTaskLine still send the steps.
++  const now = plan?.currentTaskLine || step?.activeText || step?.text || (note && plain(note.text).slice(0, LIMIT));
++  const open = rows.findLast((item) => item.questionPrompt?.resolution === null)?.questionPrompt?.questions[0];
++  const answer = own.findLast((item) => item.status === "completed" && isAgentAnswer(item));
++  const reply = answer ? plain(answer.text) : "";
++  // A reply that ends with a question also asks the user, but only while no later turn runs.
++  const asked = turn ? undefined : reply.match(/[^.!?。！？]+[?？]$/u)?.[0].trim();
++  const ask = open && !open.isSecret ? open.question : asked;
++  return {
++    now: now || undefined,
++    ask: ask === reply ? undefined : ask,
++    waiting: open !== undefined,
++    summary: reply.slice(0, LIMIT) || undefined,
++    at: answer?.createdAt,
++  };
++}
+diff --git a/src/renderer/src/features/conversation/front-page-cards.svg b/src/renderer/src/features/conversation/front-page-cards.svg
+new file mode 100644
+index 00000000..5dd1af8b
+--- /dev/null
++++ b/src/renderer/src/features/conversation/front-page-cards.svg
+@@ -0,0 +1,15 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" stroke-linecap="round" stroke-linejoin="round"><g id="ink1">
++ 
++ <g id="i1-left" stroke="#28222b"><g transform="rotate(-29 50 80)">
++  <path class="ink-main" stroke-width="4.5" fill="#65acff" d="M39 22 Q50 21 61 22 Q66 22.5 66 28 Q67 46 66 68 Q65.5 73 60 73 Q50 74 40 73 Q35 72.5 34.5 67 Q34 46 34.5 28 Q35 22.5 39 22Z" />
++ </g></g>
++ <g id="i1-right" stroke="#28222b"><g transform="rotate(29 50 80)">
++  <path class="ink-main" stroke-width="4.5" fill="#45d5ad" d="M39 22 Q50 21 61 22 Q66 22.5 66 28 Q67 46 66 68 Q65.5 73 60 73 Q50 74 40 73 Q35 72.5 34.5 67 Q34 46 34.5 28 Q35 22.5 39 22Z" />
++ </g></g>
++ <g id="i1-front" stroke="#28222b">
++  <path class="ink-main" stroke-width="4.8" fill="#fffaf0" d="M35 36 Q50 35 65 36 Q69 36.5 69 41 Q70 60 69 80 Q68.5 84 64 84 Q50 85 36 84 Q31.5 83.5 31 79 Q30 60 31 41 Q31.5 36.5 35 36Z" />
++  <path stroke-width="3.6" fill="#ff624a" d="M38.5 43 Q50 42 61.5 43 L61.5 50 Q50 51 38.5 50Z" />
++  <path fill="none" stroke-width="6.4" d="M42 63 h.2 M58 63 h.2" />
++  <path fill="none" stroke-width="3.8" d="M43 71 Q50 78 57 71" />
++ </g>
++</g></svg>
+diff --git a/src/renderer/src/features/conversation/front-page-flask.svg b/src/renderer/src/features/conversation/front-page-flask.svg
+new file mode 100644
+index 00000000..baee2f02
+--- /dev/null
++++ b/src/renderer/src/features/conversation/front-page-flask.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" stroke-linecap="round" stroke-linejoin="round"><g id="ink4"><g transform="rotate(0.00 50 85)"><path d="M41.01 24.21 L41.02 25.22 L40.99 26.25 L40.88 27.35 L40.72 28.53 L40.53 29.76 L40.40 31.01 L40.38 32.25 L40.49 33.45 L40.68 34.60 L40.90 35.72 L41.07 36.87 L41.16 38.07 L41.17 39.36 L41.15 40.72 L40.56 41.96 L40.02 43.20 L39.53 44.40 L39.05 45.53 L38.51 46.58 L37.85 47.57 L37.08 48.54 L36.23 49.53 L35.38 50.57 L34.60 51.65 L33.92 52.74 L33.32 53.82 L32.75 54.83 L32.16 55.76 L31.51 56.62 L30.82 57.44 L30.13 58.27 L29.50 59.15 L28.98 60.12 L28.57 61.17 L28.21 62.27 L27.82 63.39 L27.35 64.47 L26.77 65.52 L26.10 66.52 L25.39 67.51 L24.72 68.53 L24.10 69.60 L23.52 70.76 L22.94 71.97 L22.30 73.22 L21.97 74.80 L21.56 76.32 L21.12 77.75 L20.72 79.11 L20.42 80.41 L21.45 81.14 L22.57 81.89 L23.71 82.70 L24.82 83.55 L25.86 84.41 L26.85 85.24 L28.06 85.23 L29.32 85.15 L30.66 85.01 L32.07 84.87 L33.50 84.76 L34.85 84.73 L36.10 84.78 L37.22 84.92 L38.25 85.10 L39.28 85.28 L40.35 85.42 L41.50 85.51 L42.71 85.55 L43.92 85.59 L45.08 85.66 L46.17 85.79 L47.21 85.98 L48.26 86.21 L49.39 86.45 L50.63 86.52 L51.99 86.52 L53.42 86.42 L54.85 86.25 L56.21 86.04 L57.48 85.85 L58.68 85.70 L59.87 85.61 L61.11 85.56 L62.40 85.51 L63.74 85.44 L65.05 85.30 L66.29 85.12 L67.40 84.90 L68.41 84.69 L69.38 84.54 L70.37 84.48 L71.44 84.52 L72.62 84.62 L73.66 83.96 L74.72 83.28 L75.73 82.54 L76.69 81.74 L77.61 80.90 L78.56 80.06 L78.39 78.69 L78.33 77.36 L78.35 76.09 L78.41 74.84 L78.41 73.56 L77.89 72.58 L77.26 71.52 L76.56 70.36 L75.85 69.15 L75.18 67.93 L74.56 66.74 L73.98 65.62 L73.38 64.56 L72.71 63.54 L71.93 62.52 L71.09 61.47 L70.25 60.37 L69.48 59.23 L68.82 58.07 L68.29 56.95 L67.82 55.90 L67.35 54.94 L66.84 54.07 L66.25 53.23 L65.63 52.40 L65.03 51.51 L64.49 50.56 L64.03 49.54 L63.63 48.48 L63.20 47.42 L62.69 46.40 L62.05 45.42 L61.30 44.48 L60.49 43.54 L59.70 42.57 L58.96 41.51 L58.92 40.19 L58.93 38.80 L58.92 37.37 L58.86 35.96 L58.73 34.61 L58.56 33.34 L58.43 32.14 L58.40 30.97 L58.48 29.80 L58.67 28.59 L58.91 27.34 L59.11 26.05 L59.23 24.77 L59.26 23.53 L58.04 23.58 L56.82 23.72 L55.65 23.92 L54.54 24.13 L53.45 24.31 L52.32 24.43 L51.10 24.46 L49.76 24.42 L48.33 24.35 L46.88 24.29 L45.49 24.27 L44.19 24.29 L43.00 24.34 L41.86 24.39 L41.01 24.21Z" fill="#FFFCF4" /><path d="M32.34 56.62 L33.42 56.31 L34.48 56.08 L35.57 55.92 L36.76 55.77 L38.08 55.60 L39.49 55.36 L40.94 55.03 L42.42 55.34 L43.82 55.61 L45.13 55.87 L46.39 56.17 L47.66 56.51 L48.97 56.89 L50.35 57.28 L51.74 57.63 L53.09 57.92 L54.34 58.14 L55.47 58.30 L56.52 58.46 L57.56 58.65 L58.66 58.92 L59.83 58.57 L61.10 58.30 L62.43 58.06 L63.75 57.82 L65.01 57.53 L66.23 57.20 L67.43 56.83 L67.99 57.88 L68.65 58.97 L69.42 60.12 L70.24 61.33 L71.05 62.59 L71.79 63.84 L72.40 65.04 L72.92 66.15 L73.38 67.17 L73.85 68.12 L74.38 69.04 L74.97 69.98 L75.57 70.96 L76.13 72.00 L76.60 73.07 L76.52 74.38 L76.39 75.65 L76.29 76.86 L76.29 78.01 L76.42 79.14 L75.54 79.68 L74.71 80.29 L73.86 80.98 L72.94 81.76 L71.96 82.61 L70.73 82.83 L69.54 83.03 L68.42 83.18 L67.37 83.26 L66.34 83.31 L65.26 83.36 L64.07 83.45 L62.76 83.59 L61.35 83.79 L59.92 84.00 L58.52 84.18 L57.21 84.29 L55.97 84.31 L54.76 84.24 L53.52 84.12 L52.22 84.00 L50.86 83.91 L49.50 83.88 L48.20 83.80 L47.00 83.76 L45.93 83.71 L44.93 83.63 L43.95 83.49 L42.90 83.31 L41.76 83.13 L40.53 82.98 L39.27 82.91 L38.03 82.92 L36.84 83.02 L35.71 83.16 L34.58 83.30 L33.38 83.39 L32.07 83.40 L30.66 83.36 L29.19 83.28 L27.73 83.20 L26.58 82.52 L25.54 81.89 L24.59 81.29 L23.67 80.70 L22.73 80.05 L22.83 78.73 L22.89 77.32 L22.95 75.84 L23.07 74.33 L23.29 72.84 L24.10 71.65 L24.94 70.52 L25.75 69.47 L26.46 68.44 L27.05 67.41 L27.54 66.34 L28.01 65.22 L28.51 64.07 L29.06 62.93 L29.67 61.84 L30.28 60.83 L30.84 59.90 L31.31 59.03 L31.70 58.18 L32.34 56.62Z" fill="#2FB7A6" /><path d="M65.47 62.12 L66.11 63.10 L66.87 64.11 L67.74 65.12 L68.65 66.08 L69.54 66.98 L70.34 67.83 L71.04 68.65 L71.67 69.48 L72.28 70.39 L72.93 71.38 L73.65 72.46 L74.39 73.61 L74.35 74.97 L74.22 76.30 L73.98 77.58 L73.65 78.80 L73.30 79.99 L71.85 80.16 L70.50 80.37 L69.26 80.63 L68.10 80.94 L66.95 81.27 L65.76 81.57 L66.35 80.43 L66.92 79.19 L67.51 77.87 L68.17 76.50 L68.93 75.13 L68.88 73.81 L68.84 72.55 L68.73 71.35 L68.50 70.18 L68.16 69.00 L67.74 67.78 L67.32 66.50 L66.96 65.19 L66.66 63.87 L66.39 62.59 L65.47 62.12Z" fill="#1F8F86" /><path d="M32.28 56.61 L33.74 56.44 L35.19 56.26 L36.56 56.03 L37.81 55.74" fill="none" stroke="#27222C" stroke-width="2.06" stroke-linecap="round" stroke-linejoin="round" /><path d="M36.56 56.03 L37.81 55.74 L38.98 55.39 L40.11 55.01 L41.27 54.65" fill="none" stroke="#27222C" stroke-width="1.97" stroke-linecap="round" stroke-linejoin="round" /><path d="M40.11 55.01 L41.27 54.65 L42.56 55.05 L43.89 55.50 L45.22 55.98" fill="none" stroke="#27222C" stroke-width="1.92" stroke-linecap="round" stroke-linejoin="round" /><path d="M43.89 55.50 L45.22 55.98 L46.48 56.45 L47.65 56.87 L48.72 57.21" fill="none" stroke="#27222C" stroke-width="1.93" stroke-linecap="round" stroke-linejoin="round" /><path d="M47.65 56.87 L48.72 57.21 L49.76 57.45 L50.84 57.63 L52.02 57.78" fill="none" stroke="#27222C" stroke-width="1.98" stroke-linecap="round" stroke-linejoin="round" /><path d="M50.84 57.63 L52.02 57.78 L53.31 57.96 L54.70 58.20 L56.12 58.51" fill="none" stroke="#27222C" stroke-width="2.08" stroke-linecap="round" stroke-linejoin="round" /><path d="M54.70 58.20 L56.12 58.51 L57.50 58.88 L58.83 59.27 L60.07 58.92" fill="none" stroke="#27222C" stroke-width="2.22" stroke-linecap="round" stroke-linejoin="round" /><path d="M58.83 59.27 L60.07 58.92 L61.32 58.53 L62.62 58.10 L64.01 57.64" fill="none" stroke="#27222C" stroke-width="2.37" stroke-linecap="round" stroke-linejoin="round" /><path d="M62.62 58.10 L64.01 57.64 L65.48 57.20 L66.95 56.82 L68.37 56.52" fill="none" stroke="#27222C" stroke-width="2.53" stroke-linecap="round" stroke-linejoin="round" /><path d="M66.95 56.82 L68.37 56.52" fill="none" stroke="#27222C" stroke-width="2.67" stroke-linecap="round" stroke-linejoin="round" /><path d="M41.01 24.21 L41.02 25.22 L40.99 26.25 L40.88 27.35 L40.72 28.53" fill="none" stroke="#27222C" stroke-width="3.75" stroke-linecap="round" stroke-linejoin="round" /><path d="M40.88 27.35 L40.72 28.53 L40.53 29.76 L40.40 31.01 L40.38 32.25" fill="none" stroke="#27222C" stroke-width="3.91" stroke-linecap="round" stroke-linejoin="round" /><path d="M40.40 31.01 L40.38 32.25 L40.49 33.45 L40.68 34.60 L40.90 35.72" fill="none" stroke="#27222C" stroke-width="4.14" stroke-linecap="round" stroke-linejoin="round" /><path d="M40.68 34.60 L40.90 35.72 L41.07 36.87 L41.16 38.07 L41.17 39.36" fill="none" stroke="#27222C" stroke-width="4.42" stroke-linecap="round" stroke-linejoin="round" /><path d="M41.16 38.07 L41.17 39.36 L41.15 40.72 L40.56 41.96 L40.02 43.20" fill="none" stroke="#27222C" stroke-width="4.73" stroke-linecap="round" stroke-linejoin="round" /><path d="M40.56 41.96 L40.02 43.20 L39.53 44.40 L39.05 45.53 L38.51 46.58" fill="none" stroke="#27222C" stroke-width="5.01" stroke-linecap="round" stroke-linejoin="round" /><path d="M39.05 45.53 L38.51 46.58 L37.85 47.57 L37.08 48.54 L36.23 49.53" fill="none" stroke="#27222C" stroke-width="5.26" stroke-linecap="round" stroke-linejoin="round" /><path d="M37.08 48.54 L36.23 49.53 L35.38 50.57 L34.60 51.65 L33.92 52.74" fill="none" stroke="#27222C" stroke-width="5.43" stroke-linecap="round" stroke-linejoin="round" /><path d="M34.60 51.65 L33.92 52.74 L33.32 53.82 L32.75 54.83 L32.16 55.76" fill="none" stroke="#27222C" stroke-width="5.51" stroke-linecap="round" stroke-linejoin="round" /><path d="M32.75 54.83 L32.16 55.76 L31.51 56.62 L30.82 57.44 L30.13 58.27" fill="none" stroke="#27222C" stroke-width="5.50" stroke-linecap="round" stroke-linejoin="round" /><path d="M30.82 57.44 L30.13 58.27 L29.50 59.15 L28.98 60.12 L28.57 61.17" fill="none" stroke="#27222C" stroke-width="5.39" stroke-linecap="round" stroke-linejoin="round" /><path d="M28.98 60.12 L28.57 61.17 L28.21 62.27 L27.82 63.39 L27.35 64.47" fill="none" stroke="#27222C" stroke-width="5.19" stroke-linecap="round" stroke-linejoin="round" /><path d="M27.82 63.39 L27.35 64.47 L26.77 65.52 L26.10 66.52 L25.39 67.51" fill="none" stroke="#27222C" stroke-width="4.93" stroke-linecap="round" stroke-linejoin="round" /><path d="M26.10 66.52 L25.39 67.51 L24.72 68.53 L24.10 69.60 L23.52 70.76" fill="none" stroke="#27222C" stroke-width="4.63" stroke-linecap="round" stroke-linejoin="round" /><path d="M24.10 69.60 L23.52 70.76 L22.94 71.97 L22.30 73.22 L21.97 74.80" fill="none" stroke="#27222C" stroke-width="4.33" stroke-linecap="round" stroke-linejoin="round" /><path d="M22.30 73.22 L21.97 74.80 L21.56 76.32 L21.12 77.75 L20.72 79.11" fill="none" stroke="#27222C" stroke-width="4.06" stroke-linecap="round" stroke-linejoin="round" /><path d="M21.12 77.75 L20.72 79.11 L20.42 80.41 L21.45 81.14 L22.57 81.89" fill="none" stroke="#27222C" stroke-width="3.85" stroke-linecap="round" stroke-linejoin="round" /><path d="M21.45 81.14 L22.57 81.89 L23.71 82.70 L24.82 83.55 L25.86 84.41" fill="none" stroke="#27222C" stroke-width="3.72" stroke-linecap="round" stroke-linejoin="round" /><path d="M24.82 83.55 L25.86 84.41 L26.85 85.24 L28.06 85.23 L29.32 85.15" fill="none" stroke="#27222C" stroke-width="3.68" stroke-linecap="round" stroke-linejoin="round" /><path d="M28.06 85.23 L29.32 85.15 L30.66 85.01 L32.07 84.87 L33.50 84.76" fill="none" stroke="#27222C" stroke-width="3.74" stroke-linecap="round" stroke-linejoin="round" /><path d="M32.07 84.87 L33.50 84.76 L34.85 84.73 L36.10 84.78 L37.22 84.92" fill="none" stroke="#27222C" stroke-width="3.90" stroke-linecap="round" stroke-linejoin="round" /><path d="M36.10 84.78 L37.22 84.92 L38.25 85.10 L39.28 85.28 L40.35 85.42" fill="none" stroke="#27222C" stroke-width="4.13" stroke-linecap="round" stroke-linejoin="round" /><path d="M39.28 85.28 L40.35 85.42 L41.50 85.51 L42.71 85.55 L43.92 85.59" fill="none" stroke="#27222C" stroke-width="4.41" stroke-linecap="round" stroke-linejoin="round" /><path d="M42.71 85.55 L43.92 85.59 L45.08 85.66 L46.17 85.79 L47.21 85.98" fill="none" stroke="#27222C" stroke-width="4.71" stroke-linecap="round" stroke-linejoin="round" /><path d="M46.17 85.79 L47.21 85.98 L48.26 86.21 L49.39 86.45 L50.63 86.52" fill="none" stroke="#27222C" stroke-width="5.00" stroke-linecap="round" stroke-linejoin="round" /><path d="M49.39 86.45 L50.63 86.52 L51.99 86.52 L53.42 86.42 L54.85 86.25" fill="none" stroke="#27222C" stroke-width="5.25" stroke-linecap="round" stroke-linejoin="round" /><path d="M53.42 86.42 L54.85 86.25 L56.21 86.04 L57.48 85.85 L58.68 85.70" fill="none" stroke="#27222C" stroke-width="5.43" stroke-linecap="round" stroke-linejoin="round" /><path d="M57.48 85.85 L58.68 85.70 L59.87 85.61 L61.11 85.56 L62.40 85.51" fill="none" stroke="#27222C" stroke-width="5.51" stroke-linecap="round" stroke-linejoin="round" /><path d="M61.11 85.56 L62.40 85.51 L63.74 85.44 L65.05 85.30 L66.29 85.12" fill="none" stroke="#27222C" stroke-width="5.50" stroke-linecap="round" stroke-linejoin="round" /><path d="M65.05 85.30 L66.29 85.12 L67.40 84.90 L68.41 84.69 L69.38 84.54" fill="none" stroke="#27222C" stroke-width="5.39" stroke-linecap="round" stroke-linejoin="round" /><path d="M68.41 84.69 L69.38 84.54 L70.37 84.48 L71.44 84.52 L72.62 84.62" fill="none" stroke="#27222C" stroke-width="5.20" stroke-linecap="round" stroke-linejoin="round" /><path d="M71.44 84.52 L72.62 84.62 L73.66 83.96 L74.72 83.28 L75.73 82.54" fill="none" stroke="#27222C" stroke-width="4.94" stroke-linecap="round" stroke-linejoin="round" /><path d="M74.72 83.28 L75.73 82.54 L76.69 81.74 L77.61 80.90 L78.56 80.06" fill="none" stroke="#27222C" stroke-width="4.64" stroke-linecap="round" stroke-linejoin="round" /><path d="M77.61 80.90 L78.56 80.06 L78.39 78.69 L78.33 77.36 L78.35 76.09" fill="none" stroke="#27222C" stroke-width="4.34" stroke-linecap="round" stroke-linejoin="round" /><path d="M78.33 77.36 L78.35 76.09 L78.41 74.84 L78.41 73.56 L77.89 72.58" fill="none" stroke="#27222C" stroke-width="4.07" stroke-linecap="round" stroke-linejoin="round" /><path d="M78.41 73.56 L77.89 72.58 L77.26 71.52 L76.56 70.36 L75.85 69.15" fill="none" stroke="#27222C" stroke-width="3.86" stroke-linecap="round" stroke-linejoin="round" /><path d="M76.56 70.36 L75.85 69.15 L75.18 67.93 L74.56 66.74 L73.98 65.62" fill="none" stroke="#27222C" stroke-width="3.72" stroke-linecap="round" stroke-linejoin="round" /><path d="M74.56 66.74 L73.98 65.62 L73.38 64.56 L72.71 63.54 L71.93 62.52" fill="none" stroke="#27222C" stroke-width="3.68" stroke-linecap="round" stroke-linejoin="round" /><path d="M72.71 63.54 L71.93 62.52 L71.09 61.47 L70.25 60.37 L69.48 59.23" fill="none" stroke="#27222C" stroke-width="3.74" stroke-linecap="round" stroke-linejoin="round" /><path d="M70.25 60.37 L69.48 59.23 L68.82 58.07 L68.29 56.95 L67.82 55.90" fill="none" stroke="#27222C" stroke-width="3.89" stroke-linecap="round" stroke-linejoin="round" /><path d="M68.29 56.95 L67.82 55.90 L67.35 54.94 L66.84 54.07 L66.25 53.23" fill="none" stroke="#27222C" stroke-width="4.12" stroke-linecap="round" stroke-linejoin="round" /><path d="M66.84 54.07 L66.25 53.23 L65.63 52.40 L65.03 51.51 L64.49 50.56" fill="none" stroke="#27222C" stroke-width="4.40" stroke-linecap="round" stroke-linejoin="round" /><path d="M65.03 51.51 L64.49 50.56 L64.03 49.54 L63.63 48.48 L63.20 47.42" fill="none" stroke="#27222C" stroke-width="4.70" stroke-linecap="round" stroke-linejoin="round" /><path d="M63.63 48.48 L63.20 47.42 L62.69 46.40 L62.05 45.42 L61.30 44.48" fill="none" stroke="#27222C" stroke-width="4.99" stroke-linecap="round" stroke-linejoin="round" /><path d="M62.05 45.42 L61.30 44.48 L60.49 43.54 L59.70 42.57 L58.96 41.51" fill="none" stroke="#27222C" stroke-width="5.24" stroke-linecap="round" stroke-linejoin="round" /><path d="M59.70 42.57 L58.96 41.51 L58.92 40.19 L58.93 38.80 L58.92 37.37" fill="none" stroke="#27222C" stroke-width="5.42" stroke-linecap="round" stroke-linejoin="round" /><path d="M58.93 38.80 L58.92 37.37 L58.86 35.96 L58.73 34.61 L58.56 33.34" fill="none" stroke="#27222C" stroke-width="5.51" stroke-linecap="round" stroke-linejoin="round" /><path d="M58.73 34.61 L58.56 33.34 L58.43 32.14 L58.40 30.97 L58.48 29.80" fill="none" stroke="#27222C" stroke-width="5.50" stroke-linecap="round" stroke-linejoin="round" /><path d="M58.40 30.97 L58.48 29.80 L58.67 28.59 L58.91 27.34 L59.11 26.05" fill="none" stroke="#27222C" stroke-width="5.40" stroke-linecap="round" stroke-linejoin="round" /><path d="M58.91 27.34 L59.11 26.05 L59.23 24.77 L59.26 23.53" fill="none" stroke="#27222C" stroke-width="5.21" stroke-linecap="round" stroke-linejoin="round" /><path d="M36.89 22.77 L37.98 22.64 L39.12 22.47 L40.33 22.31 L41.57 22.19" fill="none" stroke="#27222C" stroke-width="7.03" stroke-linecap="round" stroke-linejoin="round" /><path d="M40.33 22.31 L41.57 22.19 L42.79 22.14 L43.94 22.16 L45.01 22.23" fill="none" stroke="#27222C" stroke-width="7.17" stroke-linecap="round" stroke-linejoin="round" /><path d="M43.94 22.16 L45.01 22.23 L46.02 22.29 L47.05 22.30 L48.16 22.22" fill="none" stroke="#27222C" stroke-width="7.19" stroke-linecap="round" stroke-linejoin="round" /><path d="M47.05 22.30 L48.16 22.22 L49.39 22.06 L50.74 22.10 L52.15 22.11" fill="none" stroke="#27222C" stroke-width="7.08" stroke-linecap="round" stroke-linejoin="round" /><path d="M50.74 22.10 L52.15 22.11 L53.55 22.14 L54.90 22.21 L56.16 22.33" fill="none" stroke="#27222C" stroke-width="6.85" stroke-linecap="round" stroke-linejoin="round" /><path d="M54.90 22.21 L56.16 22.33 L57.39 22.49 L58.63 22.63 L59.92 22.73" fill="none" stroke="#27222C" stroke-width="6.53" stroke-linecap="round" stroke-linejoin="round" /><path d="M58.63 22.63 L59.92 22.73 L61.29 22.77 L62.69 22.75 L64.06 22.70" fill="none" stroke="#27222C" stroke-width="6.15" stroke-linecap="round" stroke-linejoin="round" /><path d="M62.69 22.75 L64.06 22.70" fill="none" stroke="#27222C" stroke-width="5.76" stroke-linecap="round" stroke-linejoin="round" /><path d="M28.77 72.04 L29.35 70.94 L29.99 69.80 L30.69 68.68 L31.38 67.59" fill="none" stroke="#FFFFFF" stroke-width="2.66" stroke-linecap="round" stroke-linejoin="round" /><path d="M30.69 68.68 L31.38 67.59 L32.01 66.55 L32.56 65.57 L33.05 64.59" fill="none" stroke="#FFFFFF" stroke-width="2.49" stroke-linecap="round" stroke-linejoin="round" /><path d="M32.56 65.57 L33.05 64.59 L33.53 63.58" fill="none" stroke="#FFFFFF" stroke-width="2.36" stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(50 81) scale(1.000) translate(-50 -81)"><path d="M52.54 81.21 L52.17 79.97 L51.73 78.67 L51.28 77.31 L50.88 75.95" fill="none" stroke="#27222C" stroke-width="3.71" stroke-linecap="round" stroke-linejoin="round" /><path d="M51.28 77.31 L50.88 75.95 L50.54 74.63 L50.23 73.40 L50.03 72.22" fill="none" stroke="#27222C" stroke-width="3.66" stroke-linecap="round" stroke-linejoin="round" /><path d="M50.23 73.40 L50.03 72.22 L49.75 71.12 L49.38 70.05 L48.96 68.98" fill="none" stroke="#27222C" stroke-width="3.54" stroke-linecap="round" stroke-linejoin="round" /><path d="M49.38 70.05 L48.96 68.98 L48.54 67.86 L48.21 66.49 L48.00 65.09" fill="none" stroke="#27222C" stroke-width="3.37" stroke-linecap="round" stroke-linejoin="round" /><path d="M48.21 66.49 L48.00 65.09 L47.90 63.68 L47.86 62.30 L47.82 60.98" fill="none" stroke="#27222C" stroke-width="3.18" stroke-linecap="round" stroke-linejoin="round" /><path d="M47.86 62.30 L47.82 60.98" fill="none" stroke="#27222C" stroke-width="2.97" stroke-linecap="round" stroke-linejoin="round" /><path d="M50.27 74.04 L48.96 73.46 L47.72 72.85 L46.52 72.25 L45.33 71.69" fill="none" stroke="#27222C" stroke-width="2.94" stroke-linecap="round" stroke-linejoin="round" /><path d="M46.52 72.25 L45.33 71.69 L44.07 71.18 L42.79 70.89 L41.45 70.61" fill="none" stroke="#27222C" stroke-width="2.76" stroke-linecap="round" stroke-linejoin="round" /><path d="M42.79 70.89 L41.45 70.61 L40.10 70.29 L38.83 69.91 L37.67 69.42" fill="none" stroke="#27222C" stroke-width="2.61" stroke-linecap="round" stroke-linejoin="round" /><path d="M38.83 69.91 L37.67 69.42 L36.63 68.86 L35.67 68.25" fill="none" stroke="#27222C" stroke-width="2.51" stroke-linecap="round" stroke-linejoin="round" /><path d="M49.51 70.21 L50.77 69.84 L51.99 69.49 L53.13 69.21 L54.22 69.00" fill="none" stroke="#27222C" stroke-width="2.53" stroke-linecap="round" stroke-linejoin="round" /><path d="M53.13 69.21 L54.22 69.00 L55.28 68.85 L56.40 68.73 L57.38 68.00" fill="none" stroke="#27222C" stroke-width="2.63" stroke-linecap="round" stroke-linejoin="round" /><path d="M56.40 68.73 L57.38 68.00 L58.49 67.23 L59.68 66.42 L60.90 65.58" fill="none" stroke="#27222C" stroke-width="2.79" stroke-linecap="round" stroke-linejoin="round" /><path d="M59.68 66.42 L60.90 65.58 L62.07 64.76 L63.16 64.00 L64.17 63.32" fill="none" stroke="#27222C" stroke-width="2.98" stroke-linecap="round" stroke-linejoin="round" /><path d="M63.16 64.00 L64.17 63.32 L65.15 62.72" fill="none" stroke="#27222C" stroke-width="3.18" stroke-linecap="round" stroke-linejoin="round" /><path d="M57.84 68.22 L58.71 69.00 L59.55 69.86 L60.43 70.79 L61.40 71.73" fill="none" stroke="#27222C" stroke-width="3.41" stroke-linecap="round" stroke-linejoin="round" /><path d="M60.43 70.79 L61.40 71.73 L62.50 72.65 L63.70 73.50" fill="none" stroke="#27222C" stroke-width="3.56" stroke-linecap="round" stroke-linejoin="round" /><path d="M39.11 67.22 L38.68 68.74 L37.70 70.11 L36.37 71.12 L34.92 71.61 L33.60 71.49 L32.58 70.76 L31.99 69.53 L31.88 67.99 L32.26 66.42 L33.09 65.08 L34.29 64.18 L35.73 63.86 L37.23 64.16 L38.56 65.00 L39.48 66.22 L39.11 67.22Z" fill="#FFAD33" /><path d="M39.11 67.22 L38.68 68.74 L37.70 70.11 L36.37 71.12 L34.92 71.61" fill="none" stroke="#27222C" stroke-width="1.93" stroke-linecap="round" stroke-linejoin="round" /><path d="M36.37 71.12 L34.92 71.61 L33.60 71.49 L32.58 70.76 L31.99 69.53" fill="none" stroke="#27222C" stroke-width="1.83" stroke-linecap="round" stroke-linejoin="round" /><path d="M32.58 70.76 L31.99 69.53 L31.88 67.99 L32.26 66.42 L33.09 65.08" fill="none" stroke="#27222C" stroke-width="1.77" stroke-linecap="round" stroke-linejoin="round" /><path d="M32.26 66.42 L33.09 65.08 L34.29 64.18 L35.73 63.86 L37.23 64.16" fill="none" stroke="#27222C" stroke-width="1.76" stroke-linecap="round" stroke-linejoin="round" /><path d="M35.73 63.86 L37.23 64.16 L38.56 65.00 L39.48 66.22 L39.11 67.22" fill="none" stroke="#27222C" stroke-width="1.80" stroke-linecap="round" stroke-linejoin="round" /><path d="M39.48 66.22 L39.11 67.22" fill="none" stroke="#27222C" stroke-width="1.87" stroke-linecap="round" stroke-linejoin="round" /><path d="M69.96 63.03 L69.61 64.57 L68.66 65.85 L67.20 66.69 L65.40 66.96 L63.54 66.61 L61.92 65.67 L60.83 64.24 L60.48 62.50 L60.92 60.71 L62.07 59.12 L63.70 57.99 L65.55 57.53 L67.31 57.81 L68.74 58.80 L69.69 60.34 L69.96 63.03Z" fill="#FFAD33" /><path d="M69.96 63.03 L69.61 64.57 L68.66 65.85 L67.20 66.69 L65.40 66.96" fill="none" stroke="#27222C" stroke-width="1.77" stroke-linecap="round" stroke-linejoin="round" /><path d="M67.20 66.69 L65.40 66.96 L63.54 66.61 L61.92 65.67 L60.83 64.24" fill="none" stroke="#27222C" stroke-width="1.77" stroke-linecap="round" stroke-linejoin="round" /><path d="M61.92 65.67 L60.83 64.24 L60.48 62.50 L60.92 60.71 L62.07 59.12" fill="none" stroke="#27222C" stroke-width="1.81" stroke-linecap="round" stroke-linejoin="round" /><path d="M60.92 60.71 L62.07 59.12 L63.70 57.99 L65.55 57.53 L67.31 57.81" fill="none" stroke="#27222C" stroke-width="1.90" stroke-linecap="round" stroke-linejoin="round" /><path d="M65.55 57.53 L67.31 57.81 L68.74 58.80 L69.69 60.34 L69.96 63.03" fill="none" stroke="#27222C" stroke-width="2.02" stroke-linecap="round" stroke-linejoin="round" /><path d="M69.69 60.34 L69.96 63.03" fill="none" stroke="#27222C" stroke-width="2.16" stroke-linecap="round" stroke-linejoin="round" /><path d="M50.93 59.64 L50.56 60.88 L49.73 62.02 L48.61 62.88 L47.41 63.32 L46.33 63.27 L45.53 62.71 L45.09 61.73 L45.05 60.49 L45.39 59.21 L46.08 58.10 L47.06 57.37 L48.23 57.11 L49.45 57.37 L50.55 58.07 L51.32 59.07 L50.93 59.64Z" fill="#FFAD33" /><path d="M50.93 59.64 L50.56 60.88 L49.73 62.02 L48.61 62.88 L47.41 63.32" fill="none" stroke="#27222C" stroke-width="2.16" stroke-linecap="round" stroke-linejoin="round" /><path d="M48.61 62.88 L47.41 63.32 L46.33 63.27 L45.53 62.71 L45.09 61.73" fill="none" stroke="#27222C" stroke-width="2.31" stroke-linecap="round" stroke-linejoin="round" /><path d="M45.53 62.71 L45.09 61.73 L45.05 60.49 L45.39 59.21 L46.08 58.10" fill="none" stroke="#27222C" stroke-width="2.44" stroke-linecap="round" stroke-linejoin="round" /><path d="M45.39 59.21 L46.08 58.10 L47.06 57.37 L48.23 57.11 L49.45 57.37" fill="none" stroke="#27222C" stroke-width="2.55" stroke-linecap="round" stroke-linejoin="round" /><path d="M48.23 57.11 L49.45 57.37 L50.55 58.07 L51.32 59.07 L50.93 59.64" fill="none" stroke="#27222C" stroke-width="2.62" stroke-linecap="round" stroke-linejoin="round" /><path d="M51.32 59.07 L50.93 59.64" fill="none" stroke="#27222C" stroke-width="2.64" stroke-linecap="round" stroke-linejoin="round" /><path d="M67.60 74.25 L67.34 75.17 L66.80 75.93 L66.03 76.43 L65.09 76.63 L64.08 76.51 L63.13 76.09 L62.41 75.41 L62.05 74.55 L62.15 73.60 L62.72 72.71 L63.65 72.01 L64.77 71.62 L65.86 71.61 L66.75 72.00 L67.30 72.73 L67.60 74.25Z" fill="#FFAD33" /><path d="M67.60 74.25 L67.34 75.17 L66.80 75.93 L66.03 76.43 L65.09 76.63" fill="none" stroke="#27222C" stroke-width="1.97" stroke-linecap="round" stroke-linejoin="round" /><path d="M66.03 76.43 L65.09 76.63 L64.08 76.51 L63.13 76.09 L62.41 75.41" fill="none" stroke="#27222C" stroke-width="1.86" stroke-linecap="round" stroke-linejoin="round" /><path d="M63.13 76.09 L62.41 75.41 L62.05 74.55 L62.15 73.60 L62.72 72.71" fill="none" stroke="#27222C" stroke-width="1.79" stroke-linecap="round" stroke-linejoin="round" /><path d="M62.15 73.60 L62.72 72.71 L63.65 72.01 L64.77 71.62 L65.86 71.61" fill="none" stroke="#27222C" stroke-width="1.76" stroke-linecap="round" stroke-linejoin="round" /><path d="M64.77 71.62 L65.86 71.61 L66.75 72.00 L67.30 72.73 L67.60 74.25" fill="none" stroke="#27222C" stroke-width="1.78" stroke-linecap="round" stroke-linejoin="round" /><path d="M67.30 72.73 L67.60 74.25" fill="none" stroke="#27222C" stroke-width="1.84" stroke-linecap="round" stroke-linejoin="round" /><path d="M54.04 80.62 L53.49 81.96 L52.23 82.89 L50.75 83.08 L49.62 82.49 L49.30 81.38 L49.92 80.21 L51.26 79.44 L52.82 79.40 L54.03 80.10 L54.04 80.62Z" fill="#27222C" /><path d="M54.04 80.62 L53.49 81.96 L52.23 82.89 L50.75 83.08 L49.62 82.49" fill="none" stroke="#27222C" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" /><path d="M50.75 83.08 L49.62 82.49 L49.30 81.38 L49.92 80.21 L51.26 79.44" fill="none" stroke="#27222C" stroke-width="1.72" stroke-linecap="round" stroke-linejoin="round" /><path d="M49.92 80.21 L51.26 79.44 L52.82 79.40 L54.03 80.10 L54.04 80.62" fill="none" stroke="#27222C" stroke-width="1.78" stroke-linecap="round" stroke-linejoin="round" /><path d="M54.03 80.10 L54.04 80.62" fill="none" stroke="#27222C" stroke-width="1.80" stroke-linecap="round" stroke-linejoin="round" /></g></g><path d="M59.13 15.51 L58.98 17.25 L58.18 18.71 L56.84 19.70 L55.17 20.12 L53.43 19.94 L51.84 19.20 L50.59 18.02 L49.78 16.53 L49.47 14.88 L49.64 13.25 L50.27 11.80 L51.30 10.67 L52.67 9.99 L54.24 9.85 L55.84 10.30 L57.23 11.31 L58.22 12.78 L59.13 15.51Z" fill="#FFD27A" /><path d="M59.13 15.51 L58.98 17.25 L58.18 18.71 L56.84 19.70 L55.17 20.12" fill="none" stroke="#27222C" stroke-width="2.64" stroke-linecap="round" stroke-linejoin="round" /><path d="M56.84 19.70 L55.17 20.12 L53.43 19.94 L51.84 19.20 L50.59 18.02" fill="none" stroke="#27222C" stroke-width="2.47" stroke-linecap="round" stroke-linejoin="round" /><path d="M51.84 19.20 L50.59 18.02 L49.78 16.53 L49.47 14.88 L49.64 13.25" fill="none" stroke="#27222C" stroke-width="2.32" stroke-linecap="round" stroke-linejoin="round" /><path d="M49.47 14.88 L49.64 13.25 L50.27 11.80 L51.30 10.67 L52.67 9.99" fill="none" stroke="#27222C" stroke-width="2.22" stroke-linecap="round" stroke-linejoin="round" /><path d="M51.30 10.67 L52.67 9.99 L54.24 9.85 L55.84 10.30 L57.23 11.31" fill="none" stroke="#27222C" stroke-width="2.17" stroke-linecap="round" stroke-linejoin="round" /><path d="M55.84 10.30 L57.23 11.31 L58.22 12.78 L59.13 15.51" fill="none" stroke="#27222C" stroke-width="2.17" stroke-linecap="round" stroke-linejoin="round" /><path d="M54.16 13.63 L53.77 14.41 L52.81 14.61 L51.85 14.07 L51.43 13.03 L51.77 12.03 L52.65 11.61 L53.49 11.99 L54.16 13.63Z" fill="#FFFFFF" /></g></svg>
+diff --git a/src/renderer/src/features/conversation/front-page-review.svg b/src/renderer/src/features/conversation/front-page-review.svg
+new file mode 100644
+index 00000000..ae58f471
+--- /dev/null
++++ b/src/renderer/src/features/conversation/front-page-review.svg
+@@ -0,0 +1 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" stroke-linecap="round" stroke-linejoin="round"><g id="ink3"><g stroke-linecap="round" stroke-linejoin="round"><g transform="translate(2 2) scale(.96)"><path d="M23 51 Q10 44 17 29 C23 16 53 11 62 26 Q75 50 39 55 L22 64Z" fill="#fffaf0" stroke="#28222b" stroke-width="4" /><path d="M27 36l7 6 13-15" fill="none" stroke="#df530d" stroke-width="5.5" /><path d="M69 74 C49 80 32 71 38 53 C42 39 72 33 82 48 Q91 61 78 71 L82 82Z" fill="#ff7828" stroke="#28222b" stroke-width="4" /><path d="M54 52L68 65M67 51L55 66" fill="none" stroke="#28222b" stroke-width="5" /><path d="M73 46q5 2 6 7" fill="none" stroke="#fffaf0" stroke-width="2" /><path d="M70 31l6-8M76 35l8-3M31 72l-5 5" fill="none" stroke="#e55d12" stroke-width="3" /></g></g></g></svg>
+diff --git a/src/renderer/src/features/conversation/front-page-source.ts b/src/renderer/src/features/conversation/front-page-source.ts
+new file mode 100644
+index 00000000..e2f9c590
+--- /dev/null
++++ b/src/renderer/src/features/conversation/front-page-source.ts
+@@ -0,0 +1,205 @@
++import { type ChannelPage, type ConversationSnapshot, isAgentAnswer } from "@openbot/contracts/ipc";
++import { currentText } from "@openbot/ui/text";
++import { createSignal, onSettled } from "solid-js";
++import { useTurns } from "../../turns";
++import { useAgentTasks } from "../agent-tasks/agent-tasks-context";
++import { useAgentThreads } from "../agent-threads/agent-threads-context";
++import { useAgents } from "../agents/agents-context";
++import { useChannels } from "../channels/channels-context";
++import { useServerScope } from "../servers/server-scope";
++import { useServers } from "../servers/servers-context";
++import { conversationPort } from "./conversation-port";
++import { type FrontPageBrief, frontPageBrief } from "./front-page-brief";
++
++export interface FrontPageLine extends FrontPageBrief {
++  author: string;
++  ownerId: string;
++}
++
++export function createFrontPageSource(account: () => string) {
++  const { activeServer } = useServers();
++  const scope = useServerScope();
++  const { agentList } = useAgents();
++  const { canChat } = useAgentThreads();
++  const { activeTurns } = useTurns();
++  const tasks = useAgentTasks();
++  const channels = useChannels();
++  const [revision, setRevision] = createSignal(0);
++  const changed = () => setRevision((value) => value + 1);
++  onSettled(() => {
++    window.addEventListener("storage", changed);
++    return () => window.removeEventListener("storage", changed);
++  });
++  const ready = () => scope.loaded() && activeServer()?.state === "online";
++  const key = () => JSON.stringify(["front-page-v1", account(), activeServer()?.id]);
++  const context = () => JSON.stringify([key(), activeServer()?.connectionSequence, ready()]);
++  const configured = () => {
++    revision();
++    try {
++      return localStorage.getItem(key());
++    } catch {
++      return null;
++    }
++  };
++  const agent = (id: string) => (ready() && canChat(id) ? agentList().find((item) => item.id === id) : undefined);
++  const serverId = () => activeServer()?.id;
++  const channel = (id: string) => (ready() ? channels.state.channels.find((item) => item.id === id) : undefined);
++  const task = (agentId: string, id: string) =>
++    agent(agentId) &&
++    tasks
++      .snapshot(agentId)
++      ?.tasks.find((entry) => entry.id === id && entry.agentId === agentId && entry.state !== "closed");
++  function watchMain(id: string, update: (line?: FrontPageLine) => void) {
++    const server = activeServer()?.id;
++    const bound = context();
++    const owner = agent(id);
++    const thread = owner?.threadId;
++    if (!server || !owner || !thread) return;
++    let live = true;
++    let revision = -1;
++    let generation = 0;
++    const allowed = () => live && context() === bound && agent(id)?.threadId === thread;
++    const accept = (snapshot: ConversationSnapshot) => {
++      if (!allowed() || snapshot.agentId !== id || snapshot.threadId !== thread || snapshot.revision < revision) return;
++      revision = snapshot.revision;
++      const brief = frontPageBrief(snapshot.messages, activeTurns()[id] ? snapshot.activeTurnId : null);
++      update({ author: owner.name, ownerId: id, ...brief });
++    };
++    const port = conversationPort().agent;
++    const read = () => {
++      const request = ++generation;
++      void port.readConversationPage({ agentId: id, anchor: { type: "latest" } }, server).then(
++        (page) => {
++          if (request === generation) accept(page);
++        },
++        () => {},
++      );
++    };
++    const stop = port.onScopedEvent(({ serverId, event }) => {
++      if (serverId !== server || !allowed()) return;
++      if (event.type === "conversation") accept(event.snapshot);
++      if (event.type === "conversation-invalidated" && event.agentId === id && event.revision > revision) {
++        read();
++      }
++      if (event.type === "conversation-page" && event.page.agentId === id) accept(event.page);
++    });
++    read();
++    return () => {
++      live = false;
++      stop();
++    };
++  }
++  function taskBrief(agentId: string, id: string): FrontPageBrief | undefined {
++    const entry = task(agentId, id);
++    if (!entry) return;
++    const turn = entry.state === "running" ? entry.activeTurnId : null;
++    const progress = turn ? entry.progress?.trim() : undefined;
++    const snapshot = tasks.conversation(id);
++    const brief: FrontPageBrief =
++      snapshot?.agentId === agentId && snapshot.threadId === entry.threadId
++        ? frontPageBrief(snapshot.messages, snapshot.activeTurnId === turn ? turn : null)
++        : {};
++    const error = entry.state === "idle" && entry.outcome === "failed" ? entry.error?.trim() : undefined;
++    return {
++      ...brief,
++      now: brief.now ?? (progress || error ? currentText().sourceText(progress || error || "") : undefined),
++    };
++  }
++  function channelLine(page: ChannelPage, parent: string, id: string): FrontPageLine | undefined {
++    if (
++      !channel(parent) ||
++      page.channel.id !== id ||
++      page.channel.archived ||
++      (page.channel.parentChannelId ?? id) !== parent
++    )
++      return;
++    const members = new Set(page.channel.members.map((item) => item.agentId));
++    const rows = page.messages.filter(
++      (item) =>
++        item.channelId === id && !item.superseded && item.author.kind === "agent" && members.has(item.author.id),
++    );
++    const running = page.tasks.filter((item) => item.state === "running" && item.channelId === id && item.activeTurnId);
++    const live = rows.findLast((item) =>
++      running.some((entry) => entry.id === item.taskId && entry.ownerAgentId === item.author.id),
++    );
++    const entry = running.find((item) => item.id === live?.taskId);
++    if (live && entry) {
++      const own = rows.filter((item) => item.taskId === entry.id && item.author.id === live.author.id);
++      const brief = frontPageBrief(
++        own.map((item) => item.message),
++        entry.activeTurnId,
++      );
++      if (brief.now || brief.waiting) return { author: live.author.name, ownerId: live.author.id, ...brief };
++    }
++    const last = rows.findLast((item) => item.message.status === "completed" && isAgentAnswer(item.message));
++    return last && { author: last.author.name, ownerId: last.author.id, ...frontPageBrief([last.message]) };
++  }
++  return {
++    ready,
++    serverId,
++    context,
++    configured,
++    agent,
++    channel,
++    watchMain,
++    taskBrief,
++    channelThread: (parent: string, id: string) =>
++      channels.state.threads.find((thread) => thread.parentChannelId === parent && thread.id === id),
++    mainTurn: (id: string) => agent(id) && activeTurns()[id],
++    task,
++    loadTask: (agentId: string, id: string) => {
++      if (task(agentId, id)) tasks.openTask(agentId, id, false);
++    },
++    configure: (id: string | null) => {
++      if (id && !agent(id)) return;
++      if (id) localStorage.setItem(key(), id);
++      else localStorage.removeItem(key());
++      changed();
++    },
++    watchChannel(parent: string, id: string, update: (line?: FrontPageLine) => void) {
++      const bound = context();
++      const server = activeServer()?.id;
++      let generation = 0;
++      const allowed = () =>
++        server && bound === context() && channel(parent) && (id === parent || channels.parentOf(id) === parent);
++      const read = () => {
++        const request = ++generation;
++        if (!server || !allowed()) {
++          update();
++          return;
++        }
++        void channels
++          .port()
++          .agent.readChannel({ channelId: id }, server)
++          .then(
++            (page) => {
++              if (request === generation && allowed()) update(channelLine(page, parent, id));
++            },
++            () => {
++              if (request === generation) update();
++            },
++          );
++      };
++      const stop = channels.onChange((target) => {
++        if (target === null || target === id || target === parent) read();
++      });
++      const stopAccess = conversationPort().agent.onScopedEvent((scoped) => {
++        if (
++          scoped.serverId === server &&
++          (scoped.event.type === "agent-access-changed" || scoped.event.type === "hidden-agents-changed")
++        ) {
++          update();
++          read();
++        }
++      });
++      read();
++      return () => {
++        generation++;
++        stopAccess();
++        stop();
++      };
++    },
++  };
++}
++
++export type FrontPageSource = ReturnType<typeof createFrontPageSource>;
+diff --git a/src/renderer/src/features/conversation/front-page.css b/src/renderer/src/features/conversation/front-page.css
+new file mode 100644
+index 00000000..3d7817d6
+--- /dev/null
++++ b/src/renderer/src/features/conversation/front-page.css
+@@ -0,0 +1,284 @@
++.conversation-header:has(.front-page-anchor) {
++  --front-stock: var(--openbot-front-page-stock);
++  --front-ink: var(--openbot-front-page-ink);
++  --front-red: var(--openbot-front-page-red);
++  --front-gold: var(--openbot-front-page-gold);
++  position: relative;
++  z-index: 3;
++  background: var(--openbot-front-page-bar);
++  color: var(--front-stock);
++  container-type: inline-size;
++}
++.conversation-header:has(.front-page-anchor) :is(.agent-threads-tab, .conversation-title) {
++  color: var(--front-stock);
++}
++.conversation-header:has(.front-page-anchor) [data-front-gold] {
++  flex: 0 1 auto;
++  min-width: 32px;
++  max-width: 30cqw;
++  background: var(--front-gold);
++  color: var(--front-ink);
++}
++/* The glass window styles clear the background of the selected tab, which left dark text on the dark bar. */
++.conversation-header:has(.front-page-anchor) .conversation-title.ui-button[data-tab][data-front-gold] {
++  background: var(--front-gold) !important;
++  color: var(--front-ink) !important;
++}
++.conversation-header:has(.front-page-anchor) .conversation-title.ui-button[data-tab][data-front-preview],
++.conversation-header:has(.front-page-anchor) .ui-sliding-tabs-trigger[data-front-preview] {
++  background: var(--front-stock) !important;
++  color: var(--front-ink) !important;
++  border-radius: var(--openbot-radius-sm) var(--openbot-radius-sm) 0 0;
++}
++.conversation-header:has(.front-page-narrow-tabs) {
++  height: calc(var(--openbot-control-sm) + 46px);
++  padding-bottom: 36px;
++}
++.conversation-header .front-page-narrow-tabs {
++  position: absolute;
++  inset: auto 8px 0;
++  display: flex;
++  height: 36px;
++  align-items: center;
++  visibility: visible;
++}
++.front-page-narrow-tabs .agent-threads-tabs-area {
++  max-width: 100%;
++}
++.conversation-header:has(.front-page-anchor) .conversation-title[data-front-gold] {
++  visibility: visible;
++}
++.conversation-header:has(.front-page-narrow-tabs)
++  .agent-threads-header:is([data-fold="list"], [data-fold="all"])
++  .agent-threads-menu-button {
++  position: absolute;
++  visibility: visible;
++  inset-inline-end: 4px;
++  bottom: 4px;
++}
++.conversation-header:has(.agent-threads-header:is([data-fold="list"], [data-fold="all"])) .front-page-narrow-tabs {
++  inset-inline-end: 40px;
++}
++.conversation-header [data-front-gold]::after {
++  content: "✦";
++}
++.conversation-header [data-front-art="0"] {
++  --front-art: url("./front-page-bell.svg");
++}
++.conversation-header [data-front-art="1"] {
++  --front-art: url("./front-page-cards.svg");
++}
++.conversation-header [data-front-art="2"] {
++  --front-art: url("./front-page-board.svg");
++}
++.conversation-header [data-front-art="3"] {
++  --front-art: url("./front-page-review.svg");
++}
++.conversation-header [data-front-art="4"] {
++  --front-art: url("./front-page-flask.svg");
++}
++.conversation-header:has(.front-page-anchor) .agent-threads-tab::before {
++  content: "";
++  flex: 0 0 23px;
++  height: 23px;
++  background: var(--front-art) center / contain no-repeat;
++}
++.conversation-header:has(.front-page-anchor) .agent-threads-tab[data-front-preview]::before {
++  animation: front-salute 0.4s ease-out both;
++}
++.front-page-strip {
++  position: absolute;
++  inset: 100% 0 auto;
++  z-index: 2;
++  box-sizing: border-box;
++  max-height: min(65vh, 36rem);
++  overflow: auto;
++  padding: 0 clamp(12px, 4cqw, 52px) clamp(10px, 2cqw, 26px);
++  background: var(--front-stock);
++  color: var(--front-ink);
++  text-align: start;
++}
++.front-page-story {
++  pointer-events: none;
++  transform-origin: top;
++  animation: front-unfold 0.23s ease-out both;
++}
++.front-page-byline,
++.front-page-strip footer {
++  display: flex;
++  align-items: center;
++  gap: 1em;
++  min-width: 0;
++  overflow-wrap: anywhere;
++}
++.front-page-byline {
++  padding: 0.65rem 0;
++  border-bottom: 4px double var(--front-ink);
++}
++.front-page-byline strong {
++  padding-inline-start: 0.6em;
++  border-inline-start: 4px solid var(--front-red);
++  font:
++    bold 1.15rem Georgia,
++    serif;
++}
++.front-page-byline span::before {
++  content: "●" / "";
++  margin-inline-end: 0.45em;
++}
++.front-page-byline span,
++.front-page-strip footer strong {
++  color: var(--front-red);
++}
++.front-page-byline::after {
++  content: "✦";
++  flex: 1;
++  text-align: end;
++  color: var(--front-red);
++  background: linear-gradient(var(--front-ink), var(--front-ink)) left center / calc(100% - 1em) 1px no-repeat;
++}
++.front-page-spread {
++  display: grid;
++  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
++  align-items: center;
++  gap: 2cqw;
++  padding: clamp(8px, 2cqw, 24px) 0;
++}
++.front-page-spread h2 {
++  margin: 0;
++  font:
++    bold clamp(24px, 4.6cqw, 60px) / 1 Georgia,
++    "Times New Roman",
++    serif;
++  letter-spacing: -0.045em;
++  overflow-wrap: anywhere;
++}
++.front-page-spread em {
++  display: block;
++  font-weight: normal;
++}
++.front-page-brief p {
++  display: -webkit-box;
++  margin: 0.6em 0 0;
++  overflow: hidden;
++  -webkit-box-orient: vertical;
++  -webkit-line-clamp: 2;
++  font:
++    17px / 1.4 Georgia,
++    "Times New Roman",
++    serif;
++  overflow-wrap: anywhere;
++}
++.front-page-brief .front-page-summary {
++  -webkit-line-clamp: 4;
++}
++.front-page-brief :is(.front-page-now, .front-page-ask) {
++  font-weight: bold;
++}
++.front-page-now::before {
++  content: "▶ " / "";
++  color: var(--front-red);
++}
++.front-page-ask,
++.front-page-brief time {
++  color: var(--front-red);
++}
++.front-page-art {
++  position: relative;
++  display: grid;
++  place-items: center;
++  height: clamp(74px, 17cqw, 190px);
++  pointer-events: none;
++}
++.front-page-art::before {
++  content: "";
++  position: absolute;
++  height: 95%;
++  aspect-ratio: 1;
++  border-radius: var(--openbot-radius-pill);
++  background: radial-gradient(circle, var(--front-red) 1px, transparent 1.4px) center / 6px 6px;
++}
++.front-page-art::after {
++  content: "✦" / "";
++  position: absolute;
++  inset-inline-end: 4%;
++  top: 62%;
++  color: var(--front-red);
++}
++.front-page-art i {
++  position: relative;
++}
++.front-page-art i {
++  width: 90%;
++  height: 100%;
++  background: var(--front-art) center / contain no-repeat;
++  animation:
++    front-salute 0.4s ease-out both,
++    front-sway 4.8s 0.4s ease-in-out infinite;
++}
++.front-page-strip footer {
++  justify-content: flex-end;
++  border-block: 1px solid var(--front-ink);
++  border-bottom-width: 4px;
++  padding-block: 0.35rem;
++}
++.front-page-strip footer button {
++  flex: none;
++  min-height: 44px;
++  color: var(--front-red);
++  text-decoration: underline;
++  text-underline-offset: 0.2em;
++  font:
++    bold clamp(20px, 2.4cqw, 32px) / 1.2 Georgia,
++    serif;
++}
++.front-page-strip footer button:is(:hover, :focus-visible) {
++  background: transparent;
++  color: var(--front-ink);
++}
++.front-page-strip footer button:active {
++  color: var(--front-ink);
++}
++@keyframes front-unfold {
++  from {
++    transform: perspective(950px) rotateX(-7deg);
++    clip-path: inset(0 0 100%);
++  }
++  to {
++    transform: none;
++    clip-path: inset(0);
++  }
++}
++@keyframes front-salute {
++  from {
++    transform: rotate(-8deg);
++  }
++  70% {
++    transform: rotate(3deg);
++  }
++}
++@keyframes front-sway {
++  50% {
++    transform: translateY(-2%) rotate(2deg);
++  }
++}
++@container (max-width: 430px) {
++  .front-page-spread {
++    grid-template-columns: minmax(0, 1fr) 24%;
++  }
++  .front-page-byline,
++  .front-page-strip footer {
++    flex-wrap: wrap;
++    gap: 0.4em;
++  }
++  .front-page-strip footer button {
++    margin-inline-start: auto;
++  }
++}
++@media (prefers-reduced-motion: reduce) {
++  .front-page-story,
++  .front-page-art i,
++  .conversation-header:has(.front-page-anchor) .agent-threads-tab[data-front-preview]::before {
++    animation: none;
++  }
++}
