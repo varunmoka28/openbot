@@ -55,8 +55,13 @@ export function FrontPageStrip(props: {
     return target && value ? JSON.stringify([target.scope, target.key, value.watchKey]) : undefined;
   });
   createEffect(watchKey, (key) => {
-    setReceived(undefined);
     const target = trigger();
+    // A new turn starts a new read. The last reply stays on the card until that read ends.
+    setReceived((value) =>
+      value && value.trigger === target
+        ? { trigger: value.trigger, line: { ...value.line, now: undefined, ask: undefined, waiting: undefined } }
+        : undefined,
+    );
     if (!key || !target) {
       close();
       return;
