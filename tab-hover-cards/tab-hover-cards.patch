@@ -1309,10 +1309,10 @@ index 00000000..40974f3b
 +}
 diff --git a/src/renderer/src/features/conversation/FrontPageStrip.tsx b/src/renderer/src/features/conversation/FrontPageStrip.tsx
 new file mode 100644
-index 00000000..9cf4741d
+index 00000000..5d4de20b
 --- /dev/null
 +++ b/src/renderer/src/features/conversation/FrontPageStrip.tsx
-@@ -0,0 +1,275 @@
+@@ -0,0 +1,280 @@
 +import { Button } from "@openbot/ui";
 +import { useText } from "@openbot/ui/text";
 +import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
@@ -1370,8 +1370,13 @@ index 00000000..9cf4741d
 +    return target && value ? JSON.stringify([target.scope, target.key, value.watchKey]) : undefined;
 +  });
 +  createEffect(watchKey, (key) => {
-+    setReceived(undefined);
 +    const target = trigger();
++    // A new turn starts a new read. The last reply stays on the card until that read ends.
++    setReceived((value) =>
++      value && value.trigger === target
++        ? { trigger: value.trigger, line: { ...value.line, now: undefined, ask: undefined, waiting: undefined } }
++        : undefined,
++    );
 +    if (!key || !target) {
 +      close();
 +      return;
