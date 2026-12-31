@@ -237,6 +237,18 @@ export function ThreadMenu(props: ThreadHeaderProps & { mode: ThreadRowMode }) {
               <MessageCirclePlus aria-hidden="true" />
               {t("conversation.threads.new")}
             </DropdownMenu.Item>
+            <Show when={props.frontPageEnabled && props.frontPageSettingsAction}>
+              {(action) => (
+                <DropdownMenu.Item onSelectAfterClose={() => action()()}>
+                  {t("conversation.header.settings")}
+                </DropdownMenu.Item>
+              )}
+            </Show>
+            <Show when={props.frontPageSetting}>
+              {(setting) => (
+                <DropdownMenu.Item onSelectAfterClose={() => setting().toggle()}>{setting().label}</DropdownMenu.Item>
+              )}
+            </Show>
             <Show when={props.threads.length > 0}>
               <DropdownMenu.Separator />
               <ThreadMenuList {...props} preview={preview()} onActions={openRowActions} />

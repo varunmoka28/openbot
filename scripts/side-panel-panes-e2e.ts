@@ -706,8 +706,34 @@ await checkPlaygroundStory(
     await tabsBecome(page, ["Agent settings*"]);
     await page.locator(".side-panel-tab-select").first().focus();
     await page.keyboard.press("Delete");
-    await page.locator(".side-panel-launcher").waitFor({ timeout: WAIT_MS });
-    check("close: the pane list shows when the last tab closes", (await paneTabs(page)).length === 0);
+    const collapsed = await page
+      .locator(".side-panel-docked")
+      .waitFor({ state: "detached", timeout: WAIT_MS })
+      .then(() => true)
+      .catch(() => false);
+    check("close: the side panel closes with its last tab", collapsed && (await paneTabs(page)).length === 0);
+    await toggle.click();
+    check("toggle: a side panel opened without tabs stays open", await shows(page, ".side-panel-launcher"));
+
+    await page.getByRole("button", { name: "Open Files" }).click();
+    await tabsBecome(page, ["Files*"]);
+    await addPane(page, "Threads");
+    await moveSelected(page, MAIN_HEADER, "Split down");
+    await tabsBecome(page, ["Threads*"], splitTabs(1));
+    await closeTab(page, "Files");
+    const mainEmptied = await tabsBecome(page, []);
+    const groupStays = await tabsBecome(page, ["Threads*"], splitTabs(1));
+    await page.locator(splitHeader(1)).getByRole("button", { name: "Close panel group" }).click();
+    const closedWithGroup = await page
+      .locator(".side-panel-docked")
+      .waitFor({ state: "detached", timeout: WAIT_MS })
+      .then(() => true)
+      .catch(() => false);
+    check(
+      "close: a tab in another group keeps the side panel open, and closing that group closes it",
+      same(mainEmptied, []) && same(groupStays, ["Threads*"]) && closedWithGroup,
+      { mainEmptied, groupStays, closedWithGroup },
+    );
 
     await page.reload();
     await toggle.waitFor({ timeout: 60_000 });

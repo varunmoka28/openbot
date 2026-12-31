@@ -60,6 +60,12 @@ function SlidingTabsTrigger(props: SlidingTabsTriggerProps) {
   return <Tabs.Trigger {...props} class={cx("ui-sliding-tabs-trigger", props.class)} />;
 }
 
+/** The key of the tab that has keyboard focus, for a trigger that sets its own tab stop. */
+export function useSlidingTabsFocusedKey() {
+  const context = useTabsContext();
+  return () => context.listState().selectionManager().focusedKey();
+}
+
 function SlidingTabsContentSlot(props: SlidingTabsContentSlotProps) {
   const others = omit(props, "class", "children");
   return (

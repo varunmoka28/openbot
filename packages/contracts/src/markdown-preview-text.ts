@@ -43,6 +43,443 @@ const markdown = new Marked({
 const WORD_CHARACTER = /[\p{L}\p{N}]/u;
 const silent = new Set(["space", "hr", "def", "checkbox"]);
 
+const SUPERSCRIPT: Readonly<Record<string, string>> = {
+  "0": "⁰",
+  "1": "¹",
+  "2": "²",
+  "3": "³",
+  "4": "⁴",
+  "5": "⁵",
+  "6": "⁶",
+  "7": "⁷",
+  "8": "⁸",
+  "9": "⁹",
+  "+": "⁺",
+  "-": "⁻",
+  "−": "⁻",
+  "=": "⁼",
+  "(": "⁽",
+  ")": "⁾",
+  a: "ᵃ",
+  b: "ᵇ",
+  c: "ᶜ",
+  d: "ᵈ",
+  e: "ᵉ",
+  f: "ᶠ",
+  g: "ᵍ",
+  h: "ʰ",
+  i: "ⁱ",
+  j: "ʲ",
+  k: "ᵏ",
+  l: "ˡ",
+  m: "ᵐ",
+  n: "ⁿ",
+  o: "ᵒ",
+  p: "ᵖ",
+  r: "ʳ",
+  s: "ˢ",
+  t: "ᵗ",
+  u: "ᵘ",
+  v: "ᵛ",
+  w: "ʷ",
+  x: "ˣ",
+  y: "ʸ",
+  z: "ᶻ",
+  T: "ᵀ",
+};
+
+const SUBSCRIPT: Readonly<Record<string, string>> = {
+  "0": "₀",
+  "1": "₁",
+  "2": "₂",
+  "3": "₃",
+  "4": "₄",
+  "5": "₅",
+  "6": "₆",
+  "7": "₇",
+  "8": "₈",
+  "9": "₉",
+  "+": "₊",
+  "-": "₋",
+  "−": "₋",
+  "=": "₌",
+  "(": "₍",
+  ")": "₎",
+  a: "ₐ",
+  e: "ₑ",
+  h: "ₕ",
+  i: "ᵢ",
+  j: "ⱼ",
+  k: "ₖ",
+  l: "ₗ",
+  m: "ₘ",
+  n: "ₙ",
+  o: "ₒ",
+  p: "ₚ",
+  r: "ᵣ",
+  s: "ₛ",
+  t: "ₜ",
+  u: "ᵤ",
+  v: "ᵥ",
+  x: "ₓ",
+};
+
+const DOUBLE_STRUCK: Readonly<Record<string, string>> = {
+  C: "ℂ",
+  H: "ℍ",
+  N: "ℕ",
+  P: "ℙ",
+  Q: "ℚ",
+  R: "ℝ",
+  Z: "ℤ",
+};
+
+const MATH_SYMBOLS: Readonly<Record<string, string>> = {
+  alpha: "α",
+  beta: "β",
+  gamma: "γ",
+  delta: "δ",
+  epsilon: "ϵ",
+  varepsilon: "ε",
+  zeta: "ζ",
+  eta: "η",
+  theta: "θ",
+  vartheta: "ϑ",
+  iota: "ι",
+  kappa: "κ",
+  lambda: "λ",
+  mu: "μ",
+  nu: "ν",
+  xi: "ξ",
+  pi: "π",
+  varpi: "ϖ",
+  rho: "ρ",
+  sigma: "σ",
+  tau: "τ",
+  upsilon: "υ",
+  phi: "ϕ",
+  varphi: "φ",
+  chi: "χ",
+  psi: "ψ",
+  omega: "ω",
+  Gamma: "Γ",
+  Delta: "Δ",
+  Theta: "Θ",
+  Lambda: "Λ",
+  Xi: "Ξ",
+  Pi: "Π",
+  Sigma: "Σ",
+  Upsilon: "Υ",
+  Phi: "Φ",
+  Psi: "Ψ",
+  Omega: "Ω",
+  times: "×",
+  cdot: "·",
+  div: "÷",
+  pm: "±",
+  mp: "∓",
+  le: "≤",
+  leq: "≤",
+  ge: "≥",
+  geq: "≥",
+  ne: "≠",
+  neq: "≠",
+  approx: "≈",
+  equiv: "≡",
+  sim: "∼",
+  simeq: "≃",
+  cong: "≅",
+  propto: "∝",
+  infty: "∞",
+  sum: "∑",
+  prod: "∏",
+  int: "∫",
+  iint: "∬",
+  oint: "∮",
+  partial: "∂",
+  nabla: "∇",
+  to: "→",
+  rightarrow: "→",
+  leftarrow: "←",
+  leftrightarrow: "↔",
+  Rightarrow: "⇒",
+  Leftarrow: "⇐",
+  Leftrightarrow: "⇔",
+  mapsto: "↦",
+  in: "∈",
+  notin: "∉",
+  subset: "⊂",
+  subseteq: "⊆",
+  supset: "⊃",
+  supseteq: "⊇",
+  cup: "∪",
+  cap: "∩",
+  setminus: "∖",
+  emptyset: "∅",
+  varnothing: "∅",
+  forall: "∀",
+  exists: "∃",
+  neg: "¬",
+  land: "∧",
+  lor: "∨",
+  oplus: "⊕",
+  otimes: "⊗",
+  ldots: "…",
+  dots: "…",
+  cdots: "⋯",
+  vdots: "⋮",
+  ddots: "⋱",
+  circ: "∘",
+  degree: "°",
+  angle: "∠",
+  perp: "⊥",
+  parallel: "∥",
+  langle: "⟨",
+  rangle: "⟩",
+  lfloor: "⌊",
+  rfloor: "⌋",
+  lceil: "⌈",
+  rceil: "⌉",
+  hbar: "ℏ",
+  ell: "ℓ",
+  prime: "′",
+  star: "⋆",
+  ast: "∗",
+  bullet: "•",
+  checkmark: "✓",
+  sin: "sin",
+  cos: "cos",
+  tan: "tan",
+  cot: "cot",
+  sec: "sec",
+  csc: "csc",
+  sinh: "sinh",
+  cosh: "cosh",
+  tanh: "tanh",
+  log: "log",
+  ln: "ln",
+  exp: "exp",
+  lim: "lim",
+  max: "max",
+  min: "min",
+  sup: "sup",
+  inf: "inf",
+  det: "det",
+  gcd: "gcd",
+  left: "",
+  right: "",
+  big: "",
+  Big: "",
+  bigg: "",
+  Bigg: "",
+  displaystyle: "",
+  textstyle: "",
+  limits: "",
+  nolimits: "",
+  quad: " ",
+  qquad: " ",
+};
+
+const MATH_WRAPPER =
+  /\\(?:textsf|textbf|textit|textrm|texttt|textnormal|text|emph|mathrm|mathbf|mathit|mathsf|mathtt|mathcal|mathscr|mathfrak|operatorname|boldsymbol|bm|underline|boxed|overline|bar|vec|hat|tilde|widehat|widetilde)\s*\{([^{}]*)\}/gu;
+const MATH_TEXT_COLOR = /\\textcolor\s*\{[^{}]*\}\s*\{([^{}]*)\}/gu;
+const MATH_COLOR_BOX = /\\colorbox\s*\{[^{}]*\}\s*\{([^{}]*)\}/gu;
+const MATH_FCOLOR_BOX = /\\fcolorbox\s*\{[^{}]*\}\s*\{[^{}]*\}\s*\{([^{}]*)\}/gu;
+const MATH_COLOR = /\\color\s*\{[^{}]*\}/gu;
+const MATH_HREF = /\\href\s*\{[^{}]*\}\s*\{([^{}]*)\}/gu;
+const MATH_URL = /\\url\s*\{([^{}]*)\}/gu;
+const MATH_FRAC = /\\(?:[dtc]?frac)\s*\{([^{}]*)\}\s*\{([^{}]*)\}/gu;
+const MATH_SQRT_OPT = /\\sqrt\s*\[([^\]]*)\]\s*\{([^{}]*)\}/gu;
+const MATH_SQRT = /\\sqrt\s*\{([^{}]*)\}/gu;
+const MATH_BLACKBOARD = /\\mathbb\s*\{([A-Za-z])\}/gu;
+
+function groupedMath(value: string): string {
+  const text = value.trim();
+  return Array.from(text).length > 1 && /[\s+\-−=·×/]/u.test(text) ? `(${text})` : text;
+}
+
+function scriptMath(value: string, table: Readonly<Record<string, string>>, mark: string): string {
+  const text = value.trim();
+  const characters = Array.from(text);
+  if (characters.length > 0 && characters.every((character) => table[character] !== undefined)) {
+    return characters.map((character) => table[character]).join("");
+  }
+  return characters.length === 1 ? `${mark}${text}` : `${mark}(${text})`;
+}
+
+function mathText(tex: string): string {
+  let text = tex;
+  for (let pass = 0; pass < 12; pass += 1) {
+    const before = text;
+    text = text
+      .replace(MATH_BLACKBOARD, (_, letter: string) => DOUBLE_STRUCK[letter] ?? letter)
+      .replace(MATH_FCOLOR_BOX, "$1")
+      .replace(MATH_TEXT_COLOR, "$1")
+      .replace(MATH_COLOR_BOX, "$1")
+      .replace(MATH_COLOR, "")
+      .replace(MATH_HREF, "$1")
+      .replace(MATH_URL, "$1")
+      .replace(MATH_SQRT_OPT, (_, root: string, value: string) => {
+        return `${scriptMath(root, SUPERSCRIPT, "^")}√${groupedMath(value)}`;
+      })
+      .replace(MATH_SQRT, (_, value: string) => `√${groupedMath(value)}`)
+      .replace(MATH_FRAC, (_, top: string, bottom: string) => `${groupedMath(top)}/${groupedMath(bottom)}`)
+      .replace(MATH_WRAPPER, "$1");
+    if (text === before) break;
+  }
+  text = text
+    .replace(/\\(?:begin|end)\s*\{[^{}]*\}/gu, " ")
+    .replace(/(?<!\\)\^\s*([^\s{}])/gu, (_, value: string) => scriptMath(value, SUPERSCRIPT, "^"))
+    .replace(/(?<!\\)_([^\s{}])/gu, (_, value: string) => scriptMath(value, SUBSCRIPT, "_"))
+    .replace(/(?<!\\)\^\s*\{([^{}]*)\}/gu, (_, value: string) => scriptMath(value, SUPERSCRIPT, "^"))
+    .replace(/(?<!\\)_\s*\{([^{}]*)\}/gu, (_, value: string) => scriptMath(value, SUBSCRIPT, "_"))
+    .replace(/\\([A-Za-z]+)/gu, (_, name: string) => MATH_SYMBOLS[name] ?? "")
+    .replace(/\\\\/gu, " ")
+    .replace(/\\[,;:! ]/gu, " ")
+    // Only TeX's own braces and column marks go away. An escaped sign is a sign that the reader must see.
+    .replace(/(?<!\\)[{}]/gu, "")
+    .replace(/(?<!\\)&|~/gu, " ")
+    .replace(/\\([$%&#_{}])/gu, "$1");
+  return text.replace(/\\/gu, "").replace(/\s+/gu, " ").trim();
+}
+
+const BARE_START_PREFIX = /^\s*(?:[^\p{L}\p{N}\s\\/]{1,4}\s*)?/u;
+const BARE_FORMAT_START =
+  /^\s*(?:[^\p{L}\p{N}\s\\/]{1,4}\s*)?\\(?:textcolor|fcolorbox|colorbox|color|boxed|href|url|mathbb)\b/u;
+const BARE_WRAPPER_PREFIX =
+  /(?<!\\)\\(?:textcolor\s*\{[^{}]*\}\s*\{|fcolorbox\s*\{[^{}]*\}\s*\{[^{}]*\}\s*\{|colorbox\s*\{[^{}]*\}\s*\{|color\s*\{[^{}]*\}|href\s*\{[^{}]*\}\s*\{|url\s*\{[^{}]*\}|mathbb\s*\{|(?:textsf|textbf|textit|textrm|texttt|textnormal|text|emph|mathrm|mathbf|mathit|mathsf|mathtt|mathcal|mathscr|mathfrak|operatorname|boldsymbol|bm|underline|boxed|overline|bar|vec|hat|tilde|widehat|widetilde)\s*\{)/gu;
+const BARE_TAIL_COMMAND_ARG =
+  /(^|[\s{}()&~=$])\\(?:textcolor|fcolorbox|colorbox|color|href|url|mathbb)\b(?:\s*\{[^{}]*\})*(?:\s*\{[^{}]*)?\s*$/u;
+const BARE_TAIL_MATH =
+  /(^|[\s{}()&~=$])\\(?:(?:[dtc]?frac)\b(?:\s*\{[^{}]*\})?(?:\s*\{[^{}]*)?|sqrt\b(?:\s*\[[^\]]*\]?)?(?:\s*\{[^{}]*)?)\s*$/u;
+const BARE_TAIL_COMMAND = /(^|[\s{}()&~=$])\\([A-Za-z]*)\s*$/u;
+const BARE_MATH_START_COMMANDS = ["frac", "dfrac", "tfrac", "sqrt", ...Object.keys(MATH_SYMBOLS)];
+const BARE_MATH_START_SET = new Set(BARE_MATH_START_COMMANDS);
+const BARE_MATH_SYMBOL = /(?<!\\)\\([A-Za-z]+)(?!\\)/gu;
+const BARE_COMMAND_PREFIXES = [
+  "textcolor",
+  "fcolorbox",
+  "colorbox",
+  "color",
+  "href",
+  "url",
+  "mathbb",
+  "textsf",
+  "textbf",
+  "textit",
+  "textrm",
+  "texttt",
+  "textnormal",
+  "text",
+  "emph",
+  "mathrm",
+  "mathbf",
+  "mathit",
+  "mathsf",
+  "mathtt",
+  "mathcal",
+  "mathscr",
+  "mathfrak",
+  "operatorname",
+  "boldsymbol",
+  "bm",
+  "underline",
+  "boxed",
+  "overline",
+  "bar",
+  "vec",
+  "hat",
+  "tilde",
+  "widehat",
+  "widetilde",
+  "frac",
+  "dfrac",
+  "tfrac",
+  "sqrt",
+  ...Object.keys(MATH_SYMBOLS),
+];
+
+function isBareTeXCommandPrefix(name: string): boolean {
+  return name.length === 0 || BARE_COMMAND_PREFIXES.some((command) => command.startsWith(name));
+}
+
+function startsWithBareMath(text: string): boolean {
+  const start = text.replace(BARE_START_PREFIX, "");
+  const match = /^\\([A-Za-z]+)/u.exec(start);
+  const name = match?.[1];
+  if (!match || !name) return false;
+  if (BARE_MATH_START_SET.has(name)) return true;
+  return (
+    name.length >= 3 &&
+    start.slice(match[0].length).trim().length === 0 &&
+    BARE_MATH_START_COMMANDS.some((command) => command.startsWith(name))
+  );
+}
+
+function cleanBareMath(text: string): string {
+  let cleaned = text;
+  for (let pass = 0; pass < 12; pass += 1) {
+    const before = cleaned;
+    cleaned = cleaned
+      .replace(MATH_BLACKBOARD, (_, letter: string) => DOUBLE_STRUCK[letter] ?? letter)
+      .replace(MATH_FCOLOR_BOX, "$1")
+      .replace(MATH_TEXT_COLOR, "$1")
+      .replace(MATH_COLOR_BOX, "$1")
+      .replace(MATH_COLOR, "")
+      .replace(MATH_HREF, "$1")
+      .replace(MATH_URL, "$1")
+      .replace(MATH_SQRT_OPT, (_, root: string, value: string) => {
+        return `${scriptMath(root, SUPERSCRIPT, "^")}√${groupedMath(value)}`;
+      })
+      .replace(MATH_SQRT, (_, value: string) => `√${groupedMath(value)}`)
+      .replace(MATH_FRAC, (_, top: string, bottom: string) => `${groupedMath(top)}/${groupedMath(bottom)}`)
+      .replace(MATH_WRAPPER, "$1");
+    if (cleaned === before) break;
+  }
+  return cleaned
+    .replace(/\\\\/gu, " ")
+    .replace(BARE_MATH_SYMBOL, (match, name: string) => MATH_SYMBOLS[name] ?? match)
+    .replace(/(?<!\\)\^\s*([^\s{}\\])/gu, (_, value: string) => scriptMath(value, SUPERSCRIPT, "^"))
+    .replace(/(?<!\\)_([^\s{}\\])/gu, (_, value: string) => scriptMath(value, SUBSCRIPT, "_"))
+    .replace(/(?<!\\)\^\s*\{([^{}]*)\}/gu, (_, value: string) => scriptMath(value, SUPERSCRIPT, "^"))
+    .replace(/(?<!\\)_\s*\{([^{}]*)\}/gu, (_, value: string) => scriptMath(value, SUBSCRIPT, "_"));
+}
+
+function cleanBareMathFormatting(text: string): string {
+  const format = BARE_FORMAT_START.test(text);
+  const math = startsWithBareMath(text);
+  if (!format && !math) return text;
+  let cleaned = text;
+  if (format) {
+    for (let pass = 0; pass < 12; pass += 1) {
+      const before = cleaned;
+      cleaned = cleaned
+        .replace(MATH_BLACKBOARD, (_, letter: string) => DOUBLE_STRUCK[letter] ?? letter)
+        .replace(MATH_FCOLOR_BOX, "$1")
+        .replace(MATH_TEXT_COLOR, "$1")
+        .replace(MATH_COLOR_BOX, "$1")
+        .replace(MATH_COLOR, "")
+        .replace(MATH_HREF, "$1")
+        .replace(MATH_URL, "$1")
+        .replace(MATH_WRAPPER, "$1");
+      if (cleaned === before) break;
+    }
+    cleaned = cleaned.replace(BARE_WRAPPER_PREFIX, "");
+  }
+  if (math) cleaned = cleanBareMath(cleaned);
+  for (let pass = 0; pass < 12; pass += 1) {
+    const before = cleaned;
+    cleaned = cleaned
+      .replace(BARE_TAIL_COMMAND_ARG, (_, prefix: string) => prefix)
+      .replace(BARE_TAIL_MATH, (_, prefix: string) => prefix)
+      .replace(BARE_TAIL_COMMAND, (match, prefix: string, name: string) =>
+        isBareTeXCommandPrefix(name) ? prefix : match,
+      );
+    if (cleaned === before) break;
+  }
+  return cleaned;
+}
+
 function plainTextOf({ tokens }: Tokens.TableCell): string {
   const text = inlineText(tokens);
   return parseInlineSparkline(text) ? "" : text;
@@ -83,8 +520,13 @@ function plainText(node: Token, separator = " "): string {
     for (const row of node.rows) cells.push(...row.map(plainTextOf));
     return cells.filter(Boolean).join(" ");
   }
+  if (node.type === "inlineMath" || node.type === "blockMath") {
+    if ("text" in node && typeof node.text === "string") return mathText(node.text);
+  }
   if ("tokens" in node && Array.isArray(node.tokens)) return inlineText(node.tokens, separator);
-  if ("text" in node && typeof node.text === "string") return node.text;
+  if ("text" in node && typeof node.text === "string") {
+    return node.type === "text" ? cleanBareMathFormatting(node.text) : node.text;
+  }
   return node.raw;
 }
 
@@ -175,8 +617,9 @@ function blockText(token: Token): string {
   if (isList(token)) return listLines(token, 0).join("\n");
   switch (token.type) {
     case "code":
-    case "blockMath":
       return typeof token.text === "string" ? token.text : token.raw;
+    case "blockMath":
+      return typeof token.text === "string" ? mathText(token.text) : token.raw;
     case "blockquote":
       return (token.tokens ?? []).map(blockText).filter(Boolean).join("\n");
     case "table":

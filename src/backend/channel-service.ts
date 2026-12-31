@@ -99,6 +99,7 @@ import {
   type ChannelContext,
   ChannelStore,
   channelRoutingText,
+  PARENT_REQUEST_CHANGED,
 } from "./channel-store";
 import type { CommittedChannelAttachments, DeliveryContext, MailboxStore } from "./mailbox-store";
 import { type MessageDeleteAccess, MessageDeleteRefused } from "./message-delete";
@@ -5740,7 +5741,6 @@ const ACTIVE_ASSIGNMENT_STATES: readonly ChannelAssignment["state"][] = ["starti
 const UNFINISHED_TASK_STATES: readonly ChannelTask["state"][] = ["queued", "running", "waiting", "paused"];
 const STOPPED_TASK_STATES: readonly ChannelTask["state"][] = ["paused", "failed", "cancelled"];
 const FAILED_PART_CHARACTERS = 300;
-const PARENT_REQUEST_CHANGED = "The parent request changed.";
 function channelCandidate(message: ConversationMessage): boolean {
   return (
     message.author === "assistant" ||

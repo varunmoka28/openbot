@@ -1,0 +1,291 @@
+.conversation-header:has(.front-page-anchor) {
+  --front-stock: var(--openbot-front-page-stock);
+  --front-ink: var(--openbot-front-page-ink);
+  --front-red: var(--openbot-front-page-red);
+  --front-gold: var(--openbot-front-page-gold);
+  position: relative;
+  z-index: 3;
+  background: var(--openbot-front-page-bar);
+  color: var(--front-stock);
+  container-type: inline-size;
+}
+.conversation-header:has(.front-page-anchor) :is(.agent-threads-tab, .conversation-title) {
+  color: var(--front-stock);
+}
+.conversation-header:has(.front-page-anchor) [data-front-gold] {
+  flex: 0 1 auto;
+  min-width: 32px;
+  max-width: 30cqw;
+  background: var(--front-gold);
+  color: var(--front-ink);
+}
+/* The glass window styles clear the background of the selected tab, which left dark text on the dark bar. */
+.conversation-header:has(.front-page-anchor) .conversation-title.ui-button[data-tab][data-front-gold] {
+  background: var(--front-gold) !important;
+  color: var(--front-ink) !important;
+}
+.conversation-header:has(.front-page-anchor) .conversation-title.ui-button[data-tab][data-front-preview],
+.conversation-header:has(.front-page-anchor) .ui-sliding-tabs-trigger[data-front-preview] {
+  background: var(--front-stock) !important;
+  color: var(--front-ink) !important;
+  border-radius: var(--openbot-radius-sm) var(--openbot-radius-sm) 0 0;
+}
+.conversation-header:has(.front-page-narrow-tabs) {
+  height: calc(var(--openbot-control-sm) + 46px);
+  padding-bottom: 36px;
+}
+.conversation-header .front-page-narrow-tabs {
+  position: absolute;
+  inset: auto 8px 0;
+  display: flex;
+  height: 36px;
+  align-items: center;
+  visibility: visible;
+}
+.front-page-narrow-tabs .agent-threads-tabs-area {
+  max-width: 100%;
+}
+.conversation-header:has(.front-page-anchor) .conversation-title[data-front-gold] {
+  visibility: visible;
+}
+.conversation-header:has(.front-page-narrow-tabs)
+  .agent-threads-header:is([data-fold="list"], [data-fold="all"])
+  .agent-threads-menu-button {
+  position: absolute;
+  visibility: visible;
+  inset-inline-end: 4px;
+  bottom: 4px;
+}
+.conversation-header:has(.agent-threads-header:is([data-fold="list"], [data-fold="all"])) .front-page-narrow-tabs {
+  inset-inline-end: 40px;
+}
+.conversation-header [data-front-gold]::after {
+  content: "✦";
+}
+.conversation-header [data-front-art="0"] {
+  --front-art: url("./front-page-bell.svg");
+}
+.conversation-header [data-front-art="1"] {
+  --front-art: url("./front-page-cards.svg");
+}
+.conversation-header [data-front-art="2"] {
+  --front-art: url("./front-page-board.svg");
+}
+.conversation-header [data-front-art="3"] {
+  --front-art: url("./front-page-review.svg");
+}
+.conversation-header [data-front-art="4"] {
+  --front-art: url("./front-page-flask.svg");
+}
+.conversation-header:has(.front-page-anchor) .agent-threads-tab::before {
+  content: "";
+  flex: 0 0 23px;
+  height: 23px;
+  background: var(--front-art) center / contain no-repeat;
+}
+.conversation-header:has(.front-page-anchor) .agent-threads-tab[data-front-preview]::before {
+  animation: front-salute 0.4s ease-out both;
+}
+.front-page-strip {
+  position: absolute;
+  inset: 100% 0 auto;
+  z-index: 2;
+  box-sizing: border-box;
+  max-height: min(65vh, 36rem);
+  overflow: auto;
+  padding: 0 clamp(12px, 4cqw, 52px) clamp(10px, 2cqw, 26px);
+  background: var(--front-stock);
+  color: var(--front-ink);
+  text-align: start;
+}
+.front-page-story {
+  pointer-events: none;
+  transform-origin: top;
+  animation: front-unfold 0.23s ease-out both;
+}
+.front-page-byline,
+.front-page-strip footer {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.front-page-byline {
+  padding: 0.65rem 0;
+  border-bottom: 4px double var(--front-ink);
+}
+.front-page-byline strong {
+  padding-inline-start: 0.6em;
+  border-inline-start: 4px solid var(--front-red);
+  font:
+    bold 1.15rem Georgia,
+    serif;
+}
+.front-page-byline span::before {
+  content: "●" / "";
+  margin-inline-end: 0.45em;
+}
+.front-page-byline span,
+.front-page-strip footer strong {
+  color: var(--front-red);
+}
+.front-page-byline::after {
+  content: "✦";
+  flex: 1;
+  text-align: end;
+  color: var(--front-red);
+  background: linear-gradient(var(--front-ink), var(--front-ink)) left center / calc(100% - 1em) 1px no-repeat;
+}
+.front-page-spread {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 2cqw;
+  padding: clamp(8px, 2cqw, 24px) 0;
+}
+.front-page-spread h2 {
+  margin: 0;
+  font:
+    bold clamp(24px, 4.6cqw, 60px) / 1 Georgia,
+    "Times New Roman",
+    serif;
+  letter-spacing: -0.045em;
+  overflow-wrap: anywhere;
+}
+.front-page-spread em {
+  display: block;
+  font-weight: normal;
+}
+.front-page-brief p {
+  display: -webkit-box;
+  margin: 0.6em 0 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font:
+    17px / 1.4 Georgia,
+    "Times New Roman",
+    serif;
+  overflow-wrap: anywhere;
+}
+.front-page-brief .front-page-summary {
+  -webkit-line-clamp: 4;
+}
+/* While the agent writes, the newest lines stay in view and the older ones go out at the top. */
+.front-page-brief .front-page-summary[data-writing] {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: 5.6em;
+}
+.front-page-brief :is(.front-page-now, .front-page-ask) {
+  font-weight: bold;
+}
+.front-page-now::before {
+  content: "▶ " / "";
+  color: var(--front-red);
+}
+.front-page-ask,
+.front-page-brief time {
+  color: var(--front-red);
+}
+.front-page-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: clamp(74px, 17cqw, 190px);
+  pointer-events: none;
+}
+.front-page-art::before {
+  content: "";
+  position: absolute;
+  height: 95%;
+  aspect-ratio: 1;
+  border-radius: var(--openbot-radius-pill);
+  background: radial-gradient(circle, var(--front-red) 1px, transparent 1.4px) center / 6px 6px;
+}
+.front-page-art::after {
+  content: "✦" / "";
+  position: absolute;
+  inset-inline-end: 4%;
+  top: 62%;
+  color: var(--front-red);
+}
+.front-page-art i {
+  position: relative;
+}
+.front-page-art i {
+  width: 90%;
+  height: 100%;
+  background: var(--front-art) center / contain no-repeat;
+  animation:
+    front-salute 0.4s ease-out both,
+    front-sway 4.8s 0.4s ease-in-out infinite;
+}
+.front-page-strip footer {
+  justify-content: flex-end;
+  border-block: 1px solid var(--front-ink);
+  border-bottom-width: 4px;
+  padding-block: 0.35rem;
+}
+.front-page-strip footer button {
+  flex: none;
+  min-height: 44px;
+  color: var(--front-red);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  font:
+    bold clamp(20px, 2.4cqw, 32px) / 1.2 Georgia,
+    serif;
+}
+.front-page-strip footer button:is(:hover, :focus-visible) {
+  background: transparent;
+  color: var(--front-ink);
+}
+.front-page-strip footer button:active {
+  color: var(--front-ink);
+}
+@keyframes front-unfold {
+  from {
+    transform: perspective(950px) rotateX(-7deg);
+    clip-path: inset(0 0 100%);
+  }
+  to {
+    transform: none;
+    clip-path: inset(0);
+  }
+}
+@keyframes front-salute {
+  from {
+    transform: rotate(-8deg);
+  }
+  70% {
+    transform: rotate(3deg);
+  }
+}
+@keyframes front-sway {
+  50% {
+    transform: translateY(-2%) rotate(2deg);
+  }
+}
+@container (max-width: 430px) {
+  .front-page-spread {
+    grid-template-columns: minmax(0, 1fr) 24%;
+  }
+  .front-page-byline,
+  .front-page-strip footer {
+    flex-wrap: wrap;
+    gap: 0.4em;
+  }
+  .front-page-strip footer button {
+    margin-inline-start: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .front-page-story,
+  .front-page-art i,
+  .conversation-header:has(.front-page-anchor) .agent-threads-tab[data-front-preview]::before {
+    animation: none;
+  }
+}

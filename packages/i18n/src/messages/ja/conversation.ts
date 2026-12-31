@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/conversation";
 
 export const messages = {
+  "conversation.frontPage.enable": "{name} を GCT-Master として Front Page を有効にする",
+  "conversation.frontPage.disable": "Front Page を無効にする",
+  "conversation.frontPage.preview": "スレッドのプレビュー",
+  "conversation.frontPage.current": "現在のスレッド",
+  "conversation.frontPage.switch": "切り替え",
+  "conversation.frontPage.switchTo": "{title} に切り替え",
+  "conversation.frontPage.idle": "待機中",
   "conversation.globalSearch.title": "OpenBot を検索",
   "conversation.globalSearch.filter": "結果を絞り込む",
   "conversation.globalSearch.tab.all": "すべて",

@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/conversation";
 
 export const messages = {
+  "conversation.frontPage.enable": "{name} GCT-Master olacak şekilde Front Page'i aç",
+  "conversation.frontPage.disable": "Front Page'i kapat",
+  "conversation.frontPage.preview": "Sohbet önizlemesi",
+  "conversation.frontPage.current": "Geçerli sohbet",
+  "conversation.frontPage.switch": "Geç",
+  "conversation.frontPage.switchTo": "{title} sohbetine geç",
+  "conversation.frontPage.idle": "Boşta",
   "conversation.globalSearch.title": "OpenBot'ta ara",
   "conversation.globalSearch.filter": "Sonuçları süz",
   "conversation.globalSearch.tab.all": "Hepsi",

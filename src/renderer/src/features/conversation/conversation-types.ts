@@ -160,6 +160,7 @@ export interface ConversationChannelSettingsPaneProps {
 }
 
 export interface ConversationProps {
+  frontPage?: import("./front-page-source").FrontPageSource;
   firstChat?: (() => JSX.Element) | undefined;
   firstTasks?: readonly FirstTask[] | undefined;
   channel?: ConversationChannelSource | undefined;

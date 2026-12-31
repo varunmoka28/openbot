@@ -151,7 +151,7 @@ export function withSideThreadSummaries(
 
 export function sideThreadSummary(parent: ChannelSummary, thread: ChannelSideThread): ChannelSummary {
   const { id, parentChannelId, title, archived, createdAt } = thread;
-  const { unreadCount, activeTasks, openTasks, stoppedWork, failedWork, lastMessage, threads } = thread;
+  const { unreadCount, activeTasks, openTasks, pausedTasks, stoppedWork, failedWork, lastMessage, threads } = thread;
   return {
     ...parent,
     id,
@@ -162,6 +162,7 @@ export function sideThreadSummary(parent: ChannelSummary, thread: ChannelSideThr
     unreadCount,
     activeTasks,
     openTasks,
+    pausedTasks,
     stoppedWork,
     failedWork,
     lastMessage,

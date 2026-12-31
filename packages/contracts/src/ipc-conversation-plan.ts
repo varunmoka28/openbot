@@ -15,6 +15,8 @@ export interface ConversationPlanStep {
 }
 
 export interface ConversationPlan {
+  /** Short host-redacted text from the current in-progress step. Empty when the host withdrew it. */
+  currentTaskLine?: string;
   explanation: string | null;
   steps: ConversationPlanStep[];
 }
@@ -27,6 +29,7 @@ export function isConversationPlan(value: unknown): value is ConversationPlan {
   return (
     isDynamicRecord(value) &&
     (value.explanation === null || isBoundedString(value.explanation, EXPLANATION_LIMIT)) &&
+    (value.currentTaskLine === undefined || isBoundedString(value.currentTaskLine, 180)) &&
     Array.isArray(value.steps) &&
     value.steps.length <= CONVERSATION_PLAN_STEP_LIMIT &&
     value.steps.every(isConversationPlanStep)

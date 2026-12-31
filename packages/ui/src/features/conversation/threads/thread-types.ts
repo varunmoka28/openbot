@@ -17,6 +17,8 @@ export interface ThreadItem {
   updatedAt: string;
   status: ThreadStatus;
   unread?: number | undefined;
+  /** The last turn was stopped before it finished. */
+  stopped?: boolean | undefined;
   naming?: boolean | undefined;
   liveMeeting?: boolean;
   stem?: ThreadStem | undefined;
@@ -49,6 +51,9 @@ export interface FinishedThreadArchive {
 }
 
 export interface ThreadHeaderProps {
+  frontPageSettingsAction?: (() => void) | undefined;
+  frontPageEnabled?: boolean | undefined;
+  frontPageSetting?: { label: string; toggle: () => void } | undefined;
   threads: readonly ThreadItem[];
   tabs: readonly ThreadItem[];
   besideIds?: readonly string[] | undefined;

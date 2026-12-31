@@ -96,7 +96,7 @@ function ThreadRow(props: ThreadHeaderProps) {
       const room = pickerRoom(header);
       const free = width - start - 2 * (button + 3) + room;
       setMode(rowMode(free));
-      const title = group.firstElementChild;
+      const title = group.querySelector(".conversation-title") ?? group.firstElementChild;
       const avatar = title?.querySelector(".agent-avatar")?.getBoundingClientRect();
       const padding = title ? Number.parseFloat(getComputedStyle(title).paddingInlineStart) || 0 : 0;
       const avatarEnd = avatar ? toEnd(avatar) + padding + 1 : start;
@@ -121,6 +121,11 @@ function ThreadRow(props: ThreadHeaderProps) {
         </Show>
         <NewThreadButton disabled={!props.canStartNew} onNew={props.onNew} />
       </Show>
+      <Show when={mode() !== "tabs" && props.frontPageEnabled && props.tabs.length > 0}>
+        <div class="front-page-narrow-tabs">
+          <ThreadTabs {...props} />
+        </div>
+      </Show>
       <ThreadMenu {...props} mode={measured()} />
       <Show when={mode() !== "tabs" && (foldMark() === undefined || foldMark() === "name")}>
         <NewThreadButton disabled={!props.canStartNew} onNew={props.onNew} />
@@ -132,7 +137,10 @@ function ThreadRow(props: ThreadHeaderProps) {
 export function ThreadHeader(props: ThreadHeaderProps) {
   const single = () => props.tabs.length === 0 && props.threads.length === 0 && props.archived.length === 0;
   return (
-    <Show when={!single()} fallback={<NewThreadButton disabled={!props.canStartNew} onNew={props.onNew} />}>
+    <Show
+      when={!single() || props.frontPageSetting !== undefined}
+      fallback={<NewThreadButton disabled={!props.canStartNew} onNew={props.onNew} />}
+    >
       <ThreadRow {...props} />
     </Show>
   );

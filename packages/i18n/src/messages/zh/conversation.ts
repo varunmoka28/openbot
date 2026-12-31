@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/conversation";
 
 export const messages = {
+  "conversation.frontPage.enable": "以 {name} 为 GCT-Master 启用 Front Page",
+  "conversation.frontPage.disable": "关闭 Front Page",
+  "conversation.frontPage.preview": "对话预览",
+  "conversation.frontPage.current": "当前对话",
+  "conversation.frontPage.switch": "切换",
+  "conversation.frontPage.switchTo": "切换到{title}",
+  "conversation.frontPage.idle": "空闲",
   "conversation.globalSearch.title": "在 OpenBot 中搜索",
   "conversation.globalSearch.filter": "过滤结果",
   "conversation.globalSearch.tab.all": "所有",
