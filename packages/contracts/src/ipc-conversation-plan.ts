@@ -15,7 +15,7 @@ export interface ConversationPlanStep {
 }
 
 export interface ConversationPlan {
-  /** Short host-redacted text from the current in-progress step. */
+  /** Short host-redacted text from the current in-progress step. Empty when the host withdrew it. */
   currentTaskLine?: string;
   explanation: string | null;
   steps: ConversationPlanStep[];

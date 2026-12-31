@@ -4,12 +4,14 @@ import { createSignal, onSettled } from "solid-js";
 import { useTurns } from "../../turns";
 import { useAgentTasks } from "../agent-tasks/agent-tasks-context";
 import { useAgentThreads } from "../agent-threads/agent-threads-context";
+import { taskWaitsFor } from "../agent-threads/conversation-threads";
 import { useAgents } from "../agents/agents-context";
 import { useChannels } from "../channels/channels-context";
 import { useServerScope } from "../servers/server-scope";
 import { useServers } from "../servers/servers-context";
 import { conversationPort } from "./conversation-port";
 import { type FrontPageBrief, frontPageBrief } from "./front-page-brief";
+import { pacedRead } from "./front-page-reads";
 
 export interface FrontPageLine extends FrontPageBrief {
   author: string;
@@ -21,7 +23,7 @@ export function createFrontPageSource(account: () => string) {
   const scope = useServerScope();
   const { agentList } = useAgents();
   const { canChat } = useAgentThreads();
-  const { activeTurns } = useTurns();
+  const { activeTurns, approvals, pendingPrompts } = useTurns();
   const tasks = useAgentTasks();
   const channels = useChannels();
   const [revision, setRevision] = createSignal(0);
@@ -57,7 +59,6 @@ export function createFrontPageSource(account: () => string) {
     if (!server || !owner || !thread) return;
     let live = true;
     let revision = -1;
-    let generation = 0;
     const allowed = () => live && context() === bound && agent(id)?.threadId === thread;
     const accept = (snapshot: ConversationSnapshot) => {
       if (!allowed() || snapshot.agentId !== id || snapshot.threadId !== thread || snapshot.revision < revision) return;
@@ -66,26 +67,21 @@ export function createFrontPageSource(account: () => string) {
       update({ author: owner.name, ownerId: id, ...brief });
     };
     const port = conversationPort().agent;
-    const read = () => {
-      const request = ++generation;
-      void port.readConversationPage({ agentId: id, anchor: { type: "latest" } }, server).then(
-        (page) => {
-          if (request === generation) accept(page);
-        },
-        () => {},
-      );
-    };
+    const reads = pacedRead(() =>
+      port.readConversationPage({ agentId: id, anchor: { type: "latest" } }, server).then(accept, () => {}),
+    );
     const stop = port.onScopedEvent(({ serverId, event }) => {
       if (serverId !== server || !allowed()) return;
       if (event.type === "conversation") accept(event.snapshot);
       if (event.type === "conversation-invalidated" && event.agentId === id && event.revision > revision) {
-        read();
+        reads.run();
       }
       if (event.type === "conversation-page" && event.page.agentId === id) accept(event.page);
     });
-    read();
+    reads.run();
     return () => {
       live = false;
+      reads.stop();
       stop();
     };
   }
@@ -118,7 +114,7 @@ export function createFrontPageSource(account: () => string) {
       (item) =>
         item.channelId === id && !item.superseded && item.author.kind === "agent" && members.has(item.author.id),
     );
-    const running = page.tasks.filter((item) => item.state === "running" && item.channelId === id && item.activeTurnId);
+    const running = page.tasks.filter((item) => item.state === "running" && item.channelId === id);
     const live = rows.findLast((item) =>
       running.some((entry) => entry.id === item.taskId && entry.ownerAgentId === item.author.id),
     );
@@ -127,7 +123,9 @@ export function createFrontPageSource(account: () => string) {
       const own = rows.filter((item) => item.taskId === entry.id && item.author.id === live.author.id);
       const brief = frontPageBrief(
         own.map((item) => item.message),
-        entry.activeTurnId,
+        // Remote servers do not send activeTurnId. A finished answer there belongs to an earlier turn.
+        entry.activeTurnId ??
+          (isAgentAnswer(live.message) && live.message.status === "completed" ? null : live.message.turnId),
       );
       if (brief.now || brief.waiting) return { author: live.author.name, ownerId: live.author.id, ...brief };
     }
@@ -143,6 +141,17 @@ export function createFrontPageSource(account: () => string) {
     channel,
     watchMain,
     taskBrief,
+    needsUser: (threads: readonly { agentId: string; threadId?: string | null | undefined }[]) => {
+      const events = Object.values(pendingPrompts());
+      const waits = {
+        approvals: approvals(),
+        prompts: events.flatMap((event) => (event?.type === "prompt" ? [event] : [])),
+        takeovers: events.flatMap((event) => (event?.type === "browser-takeover-requested" ? [event.request] : [])),
+      };
+      return threads.some(
+        ({ agentId, threadId }) => threadId && taskWaitsFor({ agentId, threadId }, waits) !== undefined,
+      );
+    },
     channelThread: (parent: string, id: string) =>
       channels.state.threads.find((thread) => thread.parentChannelId === parent && thread.id === id),
     mainTurn: (id: string) => agent(id) && activeTurns()[id],
@@ -162,13 +171,13 @@ export function createFrontPageSource(account: () => string) {
       let generation = 0;
       const allowed = () =>
         server && bound === context() && channel(parent) && (id === parent || channels.parentOf(id) === parent);
-      const read = () => {
-        const request = ++generation;
+      const reads = pacedRead(async () => {
+        const request = generation;
         if (!server || !allowed()) {
           update();
           return;
         }
-        void channels
+        await channels
           .port()
           .agent.readChannel({ channelId: id }, server)
           .then(
@@ -179,22 +188,24 @@ export function createFrontPageSource(account: () => string) {
               if (request === generation) update();
             },
           );
-      };
+      });
       const stop = channels.onChange((target) => {
-        if (target === null || target === id || target === parent) read();
+        if (target === null || target === id || target === parent) reads.run();
       });
       const stopAccess = conversationPort().agent.onScopedEvent((scoped) => {
         if (
           scoped.serverId === server &&
           (scoped.event.type === "agent-access-changed" || scoped.event.type === "hidden-agents-changed")
         ) {
+          generation++;
           update();
-          read();
+          reads.run();
         }
       });
-      read();
+      reads.run();
       return () => {
         generation++;
+        reads.stop();
         stopAccess();
         stop();
       };

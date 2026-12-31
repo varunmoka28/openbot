@@ -52,12 +52,13 @@ export function createFrontPageHeader(props: ConversationProps) {
         author: agent.name,
         watchKey: data.mainTurn(id) ?? "",
         watch: (update) => data.watchMain(id, update),
-        state: data.mainTurn(id) ? t("conversation.tasks.section.working") : t("conversation.frontPage.idle"),
-        current: !parent() && owner() === id && header.activeId === MAIN_THREAD_ID,
-        open: () => {
-          if (!parent() && owner() === id) header.onOpen(MAIN_THREAD_ID);
-          else props.onSelectAgent(id, MAIN_THREAD_ID);
-        },
+        state: data.needsUser([{ agentId: id, threadId: agent.threadId }])
+          ? t("conversation.tasks.section.needsYou")
+          : data.mainTurn(id)
+            ? t("conversation.tasks.section.working")
+            : t("conversation.frontPage.idle"),
+        current: header.activeId === MAIN_THREAD_ID,
+        open: () => header.onOpen(MAIN_THREAD_ID),
       };
     }
     const group = parent();
@@ -78,9 +79,11 @@ export function createFrontPageHeader(props: ConversationProps) {
       author: channel?.name ?? props.agent?.name ?? "",
       state: item
         ? t(threadWorkLabel(item) ?? "conversation.frontPage.idle")
-        : channel?.activeTasks
-          ? t("conversation.tasks.section.working")
-          : t("conversation.frontPage.idle"),
+        : data.needsUser(channel?.threads ?? [])
+          ? t("conversation.tasks.section.needsYou")
+          : channel?.activeTasks
+            ? t("conversation.tasks.section.working")
+            : t("conversation.frontPage.idle"),
       current: header.activeId === tabId,
       brief: !group && agentId ? () => data.taskBrief(agentId, id) : undefined,
       watchKey: group ? String(channelWorking ?? 0) : (task?.activeTurnId ?? ""),

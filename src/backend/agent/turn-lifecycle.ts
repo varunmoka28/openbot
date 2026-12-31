@@ -4741,7 +4741,8 @@ export class TurnLifecycle {
         const turnId = getString(params, "turnId");
         if (!turnId) return;
         const running = this.#runningTurns.get(turnId);
-        if (!running || running.agentId !== agentId || running.client !== source || running.threadId !== threadId) return;
+        if (!running || running.agentId !== agentId || running.client !== source || running.threadId !== threadId)
+          return;
         const plan = planFromNotification(params);
         if (plan) {
           this.#turnPlanMarks.delete(turnId);
@@ -9109,13 +9110,17 @@ export class TurnLifecycle {
     const existing = index >= 0 ? snapshot.messages[index] : undefined;
     const previousStep = conversationPlanStep(existing?.plan);
     const current = plan.steps.find((step) => step.status === "inProgress");
-    const line = current && redactText(this.#hooks.redactMcp(current.activeText || current.text))
-      .replace(/\s+/gu, " ").trim().slice(0, 180);
+    const line =
+      current &&
+      redactText(this.#hooks.redactMcp(current.activeText || current.text))
+        .replace(/\s+/gu, " ")
+        .trim()
+        .slice(0, 180);
     const message: ConversationMessage = {
       ...(existing ?? newAssistantMessage(id, turnId)),
       itemType: CONVERSATION_PLAN_ITEM_TYPE,
       text: conversationPlanText(plan),
-      plan: line ? { ...plan, currentTaskLine: line } : plan,
+      plan: line === undefined ? plan : { ...plan, currentTaskLine: line },
       status: "streaming",
     };
     if (index >= 0) snapshot.messages[index] = message;
@@ -9620,8 +9625,7 @@ export class TurnLifecycle {
   #withdrawPlanLine(snapshot: ConversationSnapshot, turnId: string): void {
     const previous = snapshot.messages.find((item) => item.id === `${turnId}:plan`);
     if (!previous?.plan?.currentTaskLine) return;
-    const { currentTaskLine: _line, ...cleared } = previous.plan;
-    previous.plan = cleared;
+    previous.plan = { ...previous.plan, currentTaskLine: "" };
     this.#conversation.emitConversation(snapshot);
   }
 

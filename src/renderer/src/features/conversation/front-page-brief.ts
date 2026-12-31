@@ -23,7 +23,8 @@ export function frontPageBrief(messages: readonly ConversationMessage[], turn?: 
   const step = plan?.steps.find((item) => item.status === "inProgress");
   const note = rows.findLast((item) => item.itemType === "commentary" && item.text.trim());
   // Servers without currentTaskLine still send the steps.
-  const now = plan?.currentTaskLine || step?.activeText || step?.text || (note && plain(note.text).slice(0, LIMIT));
+  const line = plan?.currentTaskLine ?? (step?.activeText || step?.text);
+  const now = line || (note && plain(note.text).slice(0, LIMIT));
   const open = rows.findLast((item) => item.questionPrompt?.resolution === null)?.questionPrompt?.questions[0];
   const answer = own.findLast((item) => item.status === "completed" && isAgentAnswer(item));
   const reply = answer ? plain(answer.text) : "";

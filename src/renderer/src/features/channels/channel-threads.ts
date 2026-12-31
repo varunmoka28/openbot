@@ -20,13 +20,14 @@ export interface ChannelThreadsInput {
   waits: () => ThreadWaits;
 }
 
-function threadStatus(thread: ChannelSideThread, waits: ThreadWaits): ThreadStatus {
+export function threadStatus(thread: ChannelSideThread, waits: ThreadWaits): ThreadStatus {
   for (const context of thread.threads) {
     const reason = taskWaitsFor(context, waits);
     if (reason) return { kind: "waiting", reason };
   }
   if (thread.activeTasks > 0) return { kind: "working" };
-  return thread.openTasks > 0 ? { kind: "queued" } : { kind: "idle" };
+  if (thread.openTasks > 0) return { kind: "queued" };
+  return thread.failedWork?.length ? { kind: "failed" } : { kind: "idle" };
 }
 
 function shownThreads(input: ChannelThreadsInput, channelId: string): ChannelSideThread[] {
@@ -44,6 +45,7 @@ function threadItem(thread: ChannelSideThread, waits: ThreadWaits): ThreadItem {
     updatedAt: thread.updatedAt,
     status: thread.archived ? { kind: "idle" } : threadStatus(thread, waits),
     unread: thread.archived ? 0 : thread.unreadCount,
+    stopped: Boolean(thread.stoppedWork?.length),
   };
 }
 
