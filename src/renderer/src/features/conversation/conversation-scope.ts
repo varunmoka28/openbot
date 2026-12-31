@@ -880,6 +880,22 @@ export function createConversationViewScope(props: ConversationProps) {
     });
     transition.ready.catch(() => undefined);
   }
+  /** Closes the side panel after its last tab closed. The empty panel shows only when the user opens it. */
+  function leaveEmptySidePanel() {
+    if (sideSplits().length > 0) setActiveRightPanel("side-panel");
+    else if (activeRightPanel() !== "none") closeSidePanel();
+  }
+  /** Read it before a tab closes: the stores still show the old tabs after a write. */
+  const oneSideTabLeft = () => {
+    const { panes, files } = sidePanel();
+    const split = sideSplits().reduce((count, group) => count + group.panes.length, 0);
+    return panes.length + files.length + sideThreadIds().length + split === 1;
+  };
+  function closeSplitPane(pane: SidePanelPane) {
+    const last = oneSideTabLeft();
+    removeSplitPane(pane);
+    if (last && activeRightPanel() !== "none") closeSidePanel();
+  }
   function showSidePanel(startsBrowser = true) {
     const { panes, selected, files, file } = sidePanel();
     const opens = (pane: SidePanelPane | undefined): pane is SidePanelPane =>
@@ -898,8 +914,12 @@ export function createConversationViewScope(props: ConversationProps) {
     const shown = activeRightPanel() === "thread" && shownPanelThreadId() === id;
     const ids = sideThreadIds();
     const index = ids.indexOf(id);
+    const last = index >= 0 && oneSideTabLeft();
     leave();
-    if (!shown) return;
+    if (!shown) {
+      if (last && sidePanelOpen()) closeSidePanel();
+      return;
+    }
     const rest = ids.filter((other) => other !== id);
     const thread = rest[Math.min(Math.max(index, 0), rest.length - 1)];
     const pane = sidePanel().panes.at(-1);
@@ -909,7 +929,7 @@ export function createConversationViewScope(props: ConversationProps) {
     else if (file) {
       setActiveRightPanel("side-panel");
       openSidePanelFile(file.key, true);
-    } else setActiveRightPanel("side-panel");
+    } else leaveEmptySidePanel();
   }
   function closePanelThread(id: string) {
     leavePanelThread(id, () => props.threads?.side.onClose(id));
@@ -979,22 +999,28 @@ export function createConversationViewScope(props: ConversationProps) {
   function closeSidePanelPane(pane: SidePanelPane) {
     sidePanelPaneActions[pane]?.release?.();
     if (paneSplit(pane)) {
-      removeSplitPane(pane);
+      closeSplitPane(pane);
       return;
     }
     const shown = sidePanelOpen() && sidePanel().selected === pane;
+    const last = sidePanel().panes.includes(pane) && oneSideTabLeft();
     const next = removeSidePanelPane(pane);
     if (shown) showSidePanelInPlaceOf(next);
+    else if (last && sidePanelOpen()) closeSidePanel();
   }
   function closeBrowserPane() {
-    if (paneSplit("browser")) removeSplitPane("browser");
-    else showSidePanelInPlaceOf(removeSidePanelPane("browser"));
+    if (paneSplit("browser")) {
+      closeSplitPane("browser");
+      return;
+    }
+    const spare = sidePanel().panes.findLast((pane) => pane !== "browser");
+    showSidePanelInPlaceOf(removeSidePanelPane("browser"), spare);
   }
   function dropBrowserPane() {
     if (paneSplit("browser")) removeSplitPane("browser");
     else if (sidePanel().panes.includes("browser")) removeSidePanelPane("browser");
   }
-  function showSidePanelInPlaceOf(next: SidePanelPane | null) {
+  function showSidePanelInPlaceOf(next: SidePanelPane | null, spare?: SidePanelPane) {
     const thread = sideThreadIds()[0];
     const file = sidePanel().files.at(-1);
     if (next) openSidePanelPane(next);
@@ -1002,12 +1028,17 @@ export function createConversationViewScope(props: ConversationProps) {
     else if (file) {
       setActiveRightPanel("side-panel");
       openSidePanelFile(file.key, true);
-    } else setActiveRightPanel("side-panel");
+    } else if (spare) openSidePanelPane(spare);
+    else leaveEmptySidePanel();
   }
   function closeSidePanelFile(key: string) {
     const shown = filePreviewOpen() && sidePanel().file === key;
+    const last = sidePanel().files.some((item) => item.key === key) && oneSideTabLeft();
     const next = removeSidePanelFile(key);
-    if (!shown) return;
+    if (!shown) {
+      if (last && sidePanelOpen()) closeSidePanel();
+      return;
+    }
     clearSidebarFilePreview();
     if (next) {
       setActiveRightPanel("side-panel");
@@ -1018,7 +1049,7 @@ export function createConversationViewScope(props: ConversationProps) {
     const thread = sideThreadIds()[0];
     if (pane) openSidePanelPane(pane);
     else if (thread) openPanelThread(thread);
-    else setActiveRightPanel("side-panel");
+    else leaveEmptySidePanel();
   }
   function closeShownSidePanelFile() {
     const key = sidePanel().file;

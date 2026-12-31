@@ -236,7 +236,7 @@ try {
     assert.equal(desktopThought(thought), thought, "a short thinking step changed");
     report.short.push({ text: thought, preview: markdownPreviewText(thought) });
   }
-  assert.equal(report.short[0]?.preview, "Ask @Research about x^2 and chart.png.");
+  assert.equal(report.short[0]?.preview, "Ask @Research about x² and chart.png.");
   assert.equal(report.short[1]?.preview, "Check y and z with bold and code.");
   const mentions: string[] = [];
   const body = "See @[A](agent:a) @[B](skill:b) @[C](mcp:c) @[Tab](tab:t) @[Hi](quote:q) @[Chat](thread:h)";

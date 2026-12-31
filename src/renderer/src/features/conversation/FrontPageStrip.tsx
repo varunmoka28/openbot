@@ -56,12 +56,15 @@ export function FrontPageStrip(props: {
   });
   createEffect(watchKey, (key) => {
     const target = trigger();
-    // A new turn starts a new read. The last reply stays on the card until that read ends.
-    setReceived((value) =>
-      value && value.trigger === target
-        ? { trigger: value.trigger, line: { ...value.line, now: undefined, ask: undefined, waiting: undefined } }
-        : undefined,
-    );
+    // A new turn starts a new read. The last words stay on the card until that read ends.
+    setReceived((value) => {
+      if (!value || value.trigger !== target) return undefined;
+      const { now, summary = now, ...kept } = value.line;
+      return {
+        trigger: value.trigger,
+        line: { ...kept, now: undefined, ask: undefined, waiting: undefined, summary },
+      };
+    });
     if (!key || !target) {
       close();
       return;
@@ -242,13 +245,26 @@ export function FrontPageStrip(props: {
                   {parts()[0]} <em>{parts()[1]}</em>
                 </h2>
                 <div class="front-page-brief" aria-live="polite">
-                  <Show when={brief()?.now}>{(text) => <p class="front-page-now">{text()}</p>}</Show>
+                  {/* The step and the words of a running turn change all the time, so a screen reader does not read each change. */}
+                  <Show when={brief()?.now}>
+                    {(text) => (
+                      <p class="front-page-now" aria-live="off">
+                        {text()}
+                      </p>
+                    )}
+                  </Show>
                   <Show when={brief()?.ask}>{(text) => <p class="front-page-ask">{text()}</p>}</Show>
                   <Show when={brief()?.summary}>
                     {(text) => (
-                      <p class="front-page-summary">
-                        <Show when={replied()}>{(at) => <time>{at()} </time>}</Show>
-                        {text()}
+                      <p
+                        class="front-page-summary"
+                        data-writing={brief()?.writing ? "" : undefined}
+                        aria-live={brief()?.writing ? "off" : undefined}
+                      >
+                        <span>
+                          <Show when={replied()}>{(at) => <time>{at()} </time>}</Show>
+                          {text()}
+                        </span>
                       </p>
                     )}
                   </Show>

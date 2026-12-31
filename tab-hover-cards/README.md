@@ -2,7 +2,9 @@
 
 A reusable patch for the OpenBot desktop app. OpenBot has no plugin point for the tab bar, so this is a patch and not a plugin.
 
-It shows a card when you hover a thread tab or a title: the live step or progress note, an open question, and the last reply. Thread tabs also get a work label: Working, Needs you, Blocked, Waiting, Stopped or Done.
+It shows a card when you hover a thread tab or a title: the plan step and the latest note while the agent works (in agent threads also the live action), an open question, and the last reply when it is idle. Thread tabs also get a work label: Working, Needs you, Blocked, Waiting, Stopped or Done.
+
+The patch also makes chat previews in the sidebar show coloured and maths text as readable words, not as formatting code.
 
 Made for OpenBot v0.98.0.
 

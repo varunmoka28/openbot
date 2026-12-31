@@ -1,4 +1,5 @@
 import { type ChannelPage, type ConversationSnapshot, isAgentAnswer } from "@openbot/contracts/ipc";
+import { shownTurnProgress } from "@openbot/team-client/turn-progress";
 import { currentText } from "@openbot/ui/text";
 import { createSignal, onSettled } from "solid-js";
 import { useTurns } from "../../turns";
@@ -12,18 +13,21 @@ import { useServers } from "../servers/servers-context";
 import { conversationPort } from "./conversation-port";
 import { type FrontPageBrief, frontPageBrief, openTurn } from "./front-page-brief";
 import { pacedRead } from "./front-page-reads";
+import { createLiveText, withLiveText } from "./live-text";
 
 export interface FrontPageLine extends FrontPageBrief {
   author: string;
   ownerId: string;
 }
 
+const stepText = (text?: string | null) => (text?.trim() ? currentText().sourceText(text.trim()) : undefined);
+
 export function createFrontPageSource(account: () => string) {
   const { activeServer } = useServers();
   const scope = useServerScope();
   const { agentList } = useAgents();
   const { canChat } = useAgentThreads();
-  const { activeTurns, approvals, pendingPrompts } = useTurns();
+  const { activeTurns, approvals, pendingPrompts, turnProgress } = useTurns();
   const tasks = useAgentTasks();
   const channels = useChannels();
   const [revision, setRevision] = createSignal(0);
@@ -59,13 +63,25 @@ export function createFrontPageSource(account: () => string) {
     if (!server || !owner || !thread) return;
     let live = true;
     let revision = -1;
+    let latest: ConversationSnapshot | undefined;
+    let step: { turnId: string; detail: string } | undefined = turnProgress()[id];
     const allowed = () => live && context() === bound && agent(id)?.threadId === thread;
+    const text = createLiveText();
+    const show = () => {
+      if (!latest || !allowed()) return;
+      const page = withLiveText(latest, text.newerThan(latest), "latest");
+      const turn = activeTurns()[id] ? page.activeTurnId : null;
+      const brief = frontPageBrief(page.messages, turn, step?.turnId === turn ? stepText(step?.detail) : undefined);
+      update({ author: owner.name, ownerId: id, ...brief });
+    };
     const accept = (snapshot: ConversationSnapshot) => {
       if (!allowed() || snapshot.agentId !== id || snapshot.threadId !== thread || snapshot.revision < revision) return;
       revision = snapshot.revision;
-      const brief = frontPageBrief(snapshot.messages, activeTurns()[id] ? snapshot.activeTurnId : null);
-      update({ author: owner.name, ownerId: id, ...brief });
+      latest = snapshot;
+      text.releaseThrough(id, snapshot.revision);
+      show();
     };
+    const shown = pacedRead(async () => show(), 100);
     const port = conversationPort().agent;
     const reads = pacedRead(() =>
       port.readConversationPage({ agentId: id, anchor: { type: "latest" } }, server).then(accept, () => {}),
@@ -77,11 +93,18 @@ export function createFrontPageSource(account: () => string) {
         reads.run();
       }
       if (event.type === "conversation-page" && event.page.agentId === id) accept(event.page);
+      if (event.type === "conversation-delta" && event.agentId === id && event.threadId === thread && text.keep(event))
+        shown.run();
+      if (event.type === "turn-progress" && event.agentId === id && event.threadId === thread) {
+        step = { turnId: event.turnId, detail: shownTurnProgress(event).detail };
+        shown.run();
+      }
     });
     reads.run();
     return () => {
       live = false;
       reads.stop();
+      shown.stop();
       stop();
     };
   }
@@ -89,16 +112,16 @@ export function createFrontPageSource(account: () => string) {
     const entry = task(agentId, id);
     if (!entry) return;
     const turn = entry.state === "running" ? entry.activeTurnId : null;
-    const progress = turn ? entry.progress?.trim() : undefined;
+    const progress = turn ? stepText(entry.progress) : undefined;
     const snapshot = tasks.conversation(id);
     const brief: FrontPageBrief =
       snapshot?.agentId === agentId && snapshot.threadId === entry.threadId
-        ? frontPageBrief(snapshot.messages, snapshot.activeTurnId === turn ? turn : null)
-        : {};
+        ? frontPageBrief(snapshot.messages, turn, progress)
+        : { now: progress };
     const error = entry.state === "idle" && entry.outcome === "failed" ? entry.error?.trim() : undefined;
     return {
       ...brief,
-      now: brief.now ?? (progress || error ? currentText().sourceText(progress || error || "") : undefined),
+      now: brief.now ?? stepText(error),
     };
   }
   function channelLine(page: ChannelPage, parent: string, id: string): FrontPageLine | undefined {
@@ -125,7 +148,8 @@ export function createFrontPageSource(account: () => string) {
         own.map((item) => item.message),
         entry.activeTurnId === undefined ? openTurn(live.message) : entry.activeTurnId,
       );
-      if (brief.now || brief.waiting) return { author: live.author.name, ownerId: live.author.id, ...brief };
+      if (brief.now || brief.waiting || brief.writing)
+        return { author: live.author.name, ownerId: live.author.id, ...brief };
     }
     const last = rows.findLast((item) => item.message.status === "completed" && isAgentAnswer(item.message));
     return last && { author: last.author.name, ownerId: last.author.id, ...frontPageBrief([last.message]) };

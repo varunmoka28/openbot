@@ -137,5 +137,24 @@ await checkPlaygroundStory(
       otherError.length > 0 && JSON.stringify(afterOther) === JSON.stringify(otherError),
       { otherError, afterOther },
     );
+
+    await page.evaluate(() => {
+      delete document.documentElement.dataset.e2eFileBack;
+    });
+    const readsBefore = await missingReads(page);
+    await selectAgent(page, OTHER);
+    await selectAgent(page, OWNER);
+    await readsReach(page, readsBefore + 1);
+    const lastTabShown = (await tab.count()) === 1 && (await openFile.count()) === 0;
+    await tab.locator(".side-panel-tab-close").click();
+    const closed = await page
+      .locator(".side-panel-docked")
+      .waitFor({ state: "detached", timeout: WAIT_MS })
+      .then(() => true)
+      .catch(() => false);
+    check("close: the side panel closes with its last tab, also when that tab shows no file", lastTabShown && closed, {
+      lastTabShown,
+      closed,
+    });
   },
 );

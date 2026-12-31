@@ -172,6 +172,13 @@
 .front-page-brief .front-page-summary {
   -webkit-line-clamp: 4;
 }
+/* While the agent writes, the newest lines stay in view and the older ones go out at the top. */
+.front-page-brief .front-page-summary[data-writing] {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: 5.6em;
+}
 .front-page-brief :is(.front-page-now, .front-page-ask) {
   font-weight: bold;
 }

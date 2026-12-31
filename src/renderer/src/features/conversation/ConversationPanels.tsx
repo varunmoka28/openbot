@@ -136,6 +136,7 @@ import {
   createSignal,
   Errored,
   For,
+  flush,
   Loading,
   lazy,
   onSettled,
@@ -1020,7 +1021,7 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
       ),
   });
   const closeSplitGroup = (group: number) => {
-    for (const pane of [...(sideSplits()[group]?.panes ?? [])]) closeSidePanelPane(pane);
+    for (const pane of [...(sideSplits()[group]?.panes ?? [])]) flush(() => closeSidePanelPane(pane));
   };
   const paneWindows = (): Partial<Record<SidePanelPane, () => void>> =>
     browserCanDetach()

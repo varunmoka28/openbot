@@ -1,15 +1,19 @@
 diff --git a/changelog.d/task13-front-page.md b/changelog.d/task13-front-page.md
 new file mode 100644
-index 00000000..3a139d08
+index 0000000000000000000000000000000000000000..633a503a46ad7a44e4cd5868617256f88ce3d990
 --- /dev/null
 +++ b/changelog.d/task13-front-page.md
-@@ -0,0 +1,3 @@
+@@ -0,0 +1,8 @@
 +### Added
 +
-+- Desktop users can enable Front Page in an agent’s thread menu. It highlights that agent’s title and shows a preview of agent and channel tabs with a Switch button. The preview shows the current plan step or progress note, an open question, and the last reply. Each thread tab shows a work label, such as Working, Needs you, Blocked or Done. Turn it off in the same menu.
-\ No newline at end of file
++- Desktop users can enable Front Page in an agent’s thread menu. It highlights that agent’s title and shows a preview of agent and channel tabs with a Switch button. While an agent works, the preview follows it live: the plan step and the latest note, and in agent threads also the current action. It also shows an open question and, when the agent is idle, the last reply. Each thread tab shows a work label, such as Working, Needs you, Blocked or Done. Turn it off in the same menu.
++
++### Fixed
++
++- Chat previews in the sidebar show coloured and maths text as plain, readable words. Before, they showed the formatting
++  code.
 diff --git a/packages/brand/src/tokens.css b/packages/brand/src/tokens.css
-index 1faccf5a..72887dc0 100644
+index 1faccf5a0d15da15e089ce19c310cf2c9287ad65..72887dc0fc8f053d00f998643dbab0f017a99813 100644
 --- a/packages/brand/src/tokens.css
 +++ b/packages/brand/src/tokens.css
 @@ -115,6 +115,11 @@
@@ -25,7 +29,7 @@ index 1faccf5a..72887dc0 100644
    --openbot-paper-text: #141414;
    --openbot-paper-text-muted: rgba(20, 20, 20, 0.52);
 diff --git a/packages/contracts/src/ipc-chat-channels.ts b/packages/contracts/src/ipc-chat-channels.ts
-index c6bb515e..2a9f0655 100644
+index c6bb515e2b453c7b887856c8f99848c173c0faaf..2a9f0655041f84f7ad7dd7d1c5042c7d953190e2 100644
 --- a/packages/contracts/src/ipc-chat-channels.ts
 +++ b/packages/contracts/src/ipc-chat-channels.ts
 @@ -140,6 +140,7 @@ export interface ChannelSideThread {
@@ -78,7 +82,7 @@ index c6bb515e..2a9f0655 100644
      (value.failedWork === undefined || isChannelStoppedWork(value.failedWork)) &&
      (value.lastMessage === null || isChannelPreview(value.lastMessage)) &&
 diff --git a/packages/contracts/src/ipc-conversation-plan.ts b/packages/contracts/src/ipc-conversation-plan.ts
-index 6a822225..a352520a 100644
+index 6a82222595f0b219deeed031e1be2b5a3386fdd2..a352520a1b3e754df58b2d3b22077d524dedc848 100644
 --- a/packages/contracts/src/ipc-conversation-plan.ts
 +++ b/packages/contracts/src/ipc-conversation-plan.ts
 @@ -15,6 +15,8 @@ export interface ConversationPlanStep {
@@ -98,8 +102,482 @@ index 6a822225..a352520a 100644
      Array.isArray(value.steps) &&
      value.steps.length <= CONVERSATION_PLAN_STEP_LIMIT &&
      value.steps.every(isConversationPlanStep)
+diff --git a/packages/contracts/src/markdown-preview-text.ts b/packages/contracts/src/markdown-preview-text.ts
+index 98ee61c80877265d60a7c58c8cc86ae4f414614c..502cf53eb2e97bc8b56ae6b7515f2edf629f6222 100644
+--- a/packages/contracts/src/markdown-preview-text.ts
++++ b/packages/contracts/src/markdown-preview-text.ts
+@@ -43,6 +43,443 @@ const markdown = new Marked({
+ const WORD_CHARACTER = /[\p{L}\p{N}]/u;
+ const silent = new Set(["space", "hr", "def", "checkbox"]);
+ 
++const SUPERSCRIPT: Readonly<Record<string, string>> = {
++  "0": "⁰",
++  "1": "¹",
++  "2": "²",
++  "3": "³",
++  "4": "⁴",
++  "5": "⁵",
++  "6": "⁶",
++  "7": "⁷",
++  "8": "⁸",
++  "9": "⁹",
++  "+": "⁺",
++  "-": "⁻",
++  "−": "⁻",
++  "=": "⁼",
++  "(": "⁽",
++  ")": "⁾",
++  a: "ᵃ",
++  b: "ᵇ",
++  c: "ᶜ",
++  d: "ᵈ",
++  e: "ᵉ",
++  f: "ᶠ",
++  g: "ᵍ",
++  h: "ʰ",
++  i: "ⁱ",
++  j: "ʲ",
++  k: "ᵏ",
++  l: "ˡ",
++  m: "ᵐ",
++  n: "ⁿ",
++  o: "ᵒ",
++  p: "ᵖ",
++  r: "ʳ",
++  s: "ˢ",
++  t: "ᵗ",
++  u: "ᵘ",
++  v: "ᵛ",
++  w: "ʷ",
++  x: "ˣ",
++  y: "ʸ",
++  z: "ᶻ",
++  T: "ᵀ",
++};
++
++const SUBSCRIPT: Readonly<Record<string, string>> = {
++  "0": "₀",
++  "1": "₁",
++  "2": "₂",
++  "3": "₃",
++  "4": "₄",
++  "5": "₅",
++  "6": "₆",
++  "7": "₇",
++  "8": "₈",
++  "9": "₉",
++  "+": "₊",
++  "-": "₋",
++  "−": "₋",
++  "=": "₌",
++  "(": "₍",
++  ")": "₎",
++  a: "ₐ",
++  e: "ₑ",
++  h: "ₕ",
++  i: "ᵢ",
++  j: "ⱼ",
++  k: "ₖ",
++  l: "ₗ",
++  m: "ₘ",
++  n: "ₙ",
++  o: "ₒ",
++  p: "ₚ",
++  r: "ᵣ",
++  s: "ₛ",
++  t: "ₜ",
++  u: "ᵤ",
++  v: "ᵥ",
++  x: "ₓ",
++};
++
++const DOUBLE_STRUCK: Readonly<Record<string, string>> = {
++  C: "ℂ",
++  H: "ℍ",
++  N: "ℕ",
++  P: "ℙ",
++  Q: "ℚ",
++  R: "ℝ",
++  Z: "ℤ",
++};
++
++const MATH_SYMBOLS: Readonly<Record<string, string>> = {
++  alpha: "α",
++  beta: "β",
++  gamma: "γ",
++  delta: "δ",
++  epsilon: "ϵ",
++  varepsilon: "ε",
++  zeta: "ζ",
++  eta: "η",
++  theta: "θ",
++  vartheta: "ϑ",
++  iota: "ι",
++  kappa: "κ",
++  lambda: "λ",
++  mu: "μ",
++  nu: "ν",
++  xi: "ξ",
++  pi: "π",
++  varpi: "ϖ",
++  rho: "ρ",
++  sigma: "σ",
++  tau: "τ",
++  upsilon: "υ",
++  phi: "ϕ",
++  varphi: "φ",
++  chi: "χ",
++  psi: "ψ",
++  omega: "ω",
++  Gamma: "Γ",
++  Delta: "Δ",
++  Theta: "Θ",
++  Lambda: "Λ",
++  Xi: "Ξ",
++  Pi: "Π",
++  Sigma: "Σ",
++  Upsilon: "Υ",
++  Phi: "Φ",
++  Psi: "Ψ",
++  Omega: "Ω",
++  times: "×",
++  cdot: "·",
++  div: "÷",
++  pm: "±",
++  mp: "∓",
++  le: "≤",
++  leq: "≤",
++  ge: "≥",
++  geq: "≥",
++  ne: "≠",
++  neq: "≠",
++  approx: "≈",
++  equiv: "≡",
++  sim: "∼",
++  simeq: "≃",
++  cong: "≅",
++  propto: "∝",
++  infty: "∞",
++  sum: "∑",
++  prod: "∏",
++  int: "∫",
++  iint: "∬",
++  oint: "∮",
++  partial: "∂",
++  nabla: "∇",
++  to: "→",
++  rightarrow: "→",
++  leftarrow: "←",
++  leftrightarrow: "↔",
++  Rightarrow: "⇒",
++  Leftarrow: "⇐",
++  Leftrightarrow: "⇔",
++  mapsto: "↦",
++  in: "∈",
++  notin: "∉",
++  subset: "⊂",
++  subseteq: "⊆",
++  supset: "⊃",
++  supseteq: "⊇",
++  cup: "∪",
++  cap: "∩",
++  setminus: "∖",
++  emptyset: "∅",
++  varnothing: "∅",
++  forall: "∀",
++  exists: "∃",
++  neg: "¬",
++  land: "∧",
++  lor: "∨",
++  oplus: "⊕",
++  otimes: "⊗",
++  ldots: "…",
++  dots: "…",
++  cdots: "⋯",
++  vdots: "⋮",
++  ddots: "⋱",
++  circ: "∘",
++  degree: "°",
++  angle: "∠",
++  perp: "⊥",
++  parallel: "∥",
++  langle: "⟨",
++  rangle: "⟩",
++  lfloor: "⌊",
++  rfloor: "⌋",
++  lceil: "⌈",
++  rceil: "⌉",
++  hbar: "ℏ",
++  ell: "ℓ",
++  prime: "′",
++  star: "⋆",
++  ast: "∗",
++  bullet: "•",
++  checkmark: "✓",
++  sin: "sin",
++  cos: "cos",
++  tan: "tan",
++  cot: "cot",
++  sec: "sec",
++  csc: "csc",
++  sinh: "sinh",
++  cosh: "cosh",
++  tanh: "tanh",
++  log: "log",
++  ln: "ln",
++  exp: "exp",
++  lim: "lim",
++  max: "max",
++  min: "min",
++  sup: "sup",
++  inf: "inf",
++  det: "det",
++  gcd: "gcd",
++  left: "",
++  right: "",
++  big: "",
++  Big: "",
++  bigg: "",
++  Bigg: "",
++  displaystyle: "",
++  textstyle: "",
++  limits: "",
++  nolimits: "",
++  quad: " ",
++  qquad: " ",
++};
++
++const MATH_WRAPPER =
++  /\\(?:textsf|textbf|textit|textrm|texttt|textnormal|text|emph|mathrm|mathbf|mathit|mathsf|mathtt|mathcal|mathscr|mathfrak|operatorname|boldsymbol|bm|underline|boxed|overline|bar|vec|hat|tilde|widehat|widetilde)\s*\{([^{}]*)\}/gu;
++const MATH_TEXT_COLOR = /\\textcolor\s*\{[^{}]*\}\s*\{([^{}]*)\}/gu;
++const MATH_COLOR_BOX = /\\colorbox\s*\{[^{}]*\}\s*\{([^{}]*)\}/gu;
++const MATH_FCOLOR_BOX = /\\fcolorbox\s*\{[^{}]*\}\s*\{[^{}]*\}\s*\{([^{}]*)\}/gu;
++const MATH_COLOR = /\\color\s*\{[^{}]*\}/gu;
++const MATH_HREF = /\\href\s*\{[^{}]*\}\s*\{([^{}]*)\}/gu;
++const MATH_URL = /\\url\s*\{([^{}]*)\}/gu;
++const MATH_FRAC = /\\(?:[dtc]?frac)\s*\{([^{}]*)\}\s*\{([^{}]*)\}/gu;
++const MATH_SQRT_OPT = /\\sqrt\s*\[([^\]]*)\]\s*\{([^{}]*)\}/gu;
++const MATH_SQRT = /\\sqrt\s*\{([^{}]*)\}/gu;
++const MATH_BLACKBOARD = /\\mathbb\s*\{([A-Za-z])\}/gu;
++
++function groupedMath(value: string): string {
++  const text = value.trim();
++  return Array.from(text).length > 1 && /[\s+\-−=·×/]/u.test(text) ? `(${text})` : text;
++}
++
++function scriptMath(value: string, table: Readonly<Record<string, string>>, mark: string): string {
++  const text = value.trim();
++  const characters = Array.from(text);
++  if (characters.length > 0 && characters.every((character) => table[character] !== undefined)) {
++    return characters.map((character) => table[character]).join("");
++  }
++  return characters.length === 1 ? `${mark}${text}` : `${mark}(${text})`;
++}
++
++function mathText(tex: string): string {
++  let text = tex;
++  for (let pass = 0; pass < 12; pass += 1) {
++    const before = text;
++    text = text
++      .replace(MATH_BLACKBOARD, (_, letter: string) => DOUBLE_STRUCK[letter] ?? letter)
++      .replace(MATH_FCOLOR_BOX, "$1")
++      .replace(MATH_TEXT_COLOR, "$1")
++      .replace(MATH_COLOR_BOX, "$1")
++      .replace(MATH_COLOR, "")
++      .replace(MATH_HREF, "$1")
++      .replace(MATH_URL, "$1")
++      .replace(MATH_SQRT_OPT, (_, root: string, value: string) => {
++        return `${scriptMath(root, SUPERSCRIPT, "^")}√${groupedMath(value)}`;
++      })
++      .replace(MATH_SQRT, (_, value: string) => `√${groupedMath(value)}`)
++      .replace(MATH_FRAC, (_, top: string, bottom: string) => `${groupedMath(top)}/${groupedMath(bottom)}`)
++      .replace(MATH_WRAPPER, "$1");
++    if (text === before) break;
++  }
++  text = text
++    .replace(/\\(?:begin|end)\s*\{[^{}]*\}/gu, " ")
++    .replace(/(?<!\\)\^\s*([^\s{}])/gu, (_, value: string) => scriptMath(value, SUPERSCRIPT, "^"))
++    .replace(/(?<!\\)_([^\s{}])/gu, (_, value: string) => scriptMath(value, SUBSCRIPT, "_"))
++    .replace(/(?<!\\)\^\s*\{([^{}]*)\}/gu, (_, value: string) => scriptMath(value, SUPERSCRIPT, "^"))
++    .replace(/(?<!\\)_\s*\{([^{}]*)\}/gu, (_, value: string) => scriptMath(value, SUBSCRIPT, "_"))
++    .replace(/\\([A-Za-z]+)/gu, (_, name: string) => MATH_SYMBOLS[name] ?? "")
++    .replace(/\\\\/gu, " ")
++    .replace(/\\[,;:! ]/gu, " ")
++    // Only TeX's own braces and column marks go away. An escaped sign is a sign that the reader must see.
++    .replace(/(?<!\\)[{}]/gu, "")
++    .replace(/(?<!\\)&|~/gu, " ")
++    .replace(/\\([$%&#_{}])/gu, "$1");
++  return text.replace(/\\/gu, "").replace(/\s+/gu, " ").trim();
++}
++
++const BARE_START_PREFIX = /^\s*(?:[^\p{L}\p{N}\s\\/]{1,4}\s*)?/u;
++const BARE_FORMAT_START =
++  /^\s*(?:[^\p{L}\p{N}\s\\/]{1,4}\s*)?\\(?:textcolor|fcolorbox|colorbox|color|boxed|href|url|mathbb)\b/u;
++const BARE_WRAPPER_PREFIX =
++  /(?<!\\)\\(?:textcolor\s*\{[^{}]*\}\s*\{|fcolorbox\s*\{[^{}]*\}\s*\{[^{}]*\}\s*\{|colorbox\s*\{[^{}]*\}\s*\{|color\s*\{[^{}]*\}|href\s*\{[^{}]*\}\s*\{|url\s*\{[^{}]*\}|mathbb\s*\{|(?:textsf|textbf|textit|textrm|texttt|textnormal|text|emph|mathrm|mathbf|mathit|mathsf|mathtt|mathcal|mathscr|mathfrak|operatorname|boldsymbol|bm|underline|boxed|overline|bar|vec|hat|tilde|widehat|widetilde)\s*\{)/gu;
++const BARE_TAIL_COMMAND_ARG =
++  /(^|[\s{}()&~=$])\\(?:textcolor|fcolorbox|colorbox|color|href|url|mathbb)\b(?:\s*\{[^{}]*\})*(?:\s*\{[^{}]*)?\s*$/u;
++const BARE_TAIL_MATH =
++  /(^|[\s{}()&~=$])\\(?:(?:[dtc]?frac)\b(?:\s*\{[^{}]*\})?(?:\s*\{[^{}]*)?|sqrt\b(?:\s*\[[^\]]*\]?)?(?:\s*\{[^{}]*)?)\s*$/u;
++const BARE_TAIL_COMMAND = /(^|[\s{}()&~=$])\\([A-Za-z]*)\s*$/u;
++const BARE_MATH_START_COMMANDS = ["frac", "dfrac", "tfrac", "sqrt", ...Object.keys(MATH_SYMBOLS)];
++const BARE_MATH_START_SET = new Set(BARE_MATH_START_COMMANDS);
++const BARE_MATH_SYMBOL = /(?<!\\)\\([A-Za-z]+)(?!\\)/gu;
++const BARE_COMMAND_PREFIXES = [
++  "textcolor",
++  "fcolorbox",
++  "colorbox",
++  "color",
++  "href",
++  "url",
++  "mathbb",
++  "textsf",
++  "textbf",
++  "textit",
++  "textrm",
++  "texttt",
++  "textnormal",
++  "text",
++  "emph",
++  "mathrm",
++  "mathbf",
++  "mathit",
++  "mathsf",
++  "mathtt",
++  "mathcal",
++  "mathscr",
++  "mathfrak",
++  "operatorname",
++  "boldsymbol",
++  "bm",
++  "underline",
++  "boxed",
++  "overline",
++  "bar",
++  "vec",
++  "hat",
++  "tilde",
++  "widehat",
++  "widetilde",
++  "frac",
++  "dfrac",
++  "tfrac",
++  "sqrt",
++  ...Object.keys(MATH_SYMBOLS),
++];
++
++function isBareTeXCommandPrefix(name: string): boolean {
++  return name.length === 0 || BARE_COMMAND_PREFIXES.some((command) => command.startsWith(name));
++}
++
++function startsWithBareMath(text: string): boolean {
++  const start = text.replace(BARE_START_PREFIX, "");
++  const match = /^\\([A-Za-z]+)/u.exec(start);
++  const name = match?.[1];
++  if (!match || !name) return false;
++  if (BARE_MATH_START_SET.has(name)) return true;
++  return (
++    name.length >= 3 &&
++    start.slice(match[0].length).trim().length === 0 &&
++    BARE_MATH_START_COMMANDS.some((command) => command.startsWith(name))
++  );
++}
++
++function cleanBareMath(text: string): string {
++  let cleaned = text;
++  for (let pass = 0; pass < 12; pass += 1) {
++    const before = cleaned;
++    cleaned = cleaned
++      .replace(MATH_BLACKBOARD, (_, letter: string) => DOUBLE_STRUCK[letter] ?? letter)
++      .replace(MATH_FCOLOR_BOX, "$1")
++      .replace(MATH_TEXT_COLOR, "$1")
++      .replace(MATH_COLOR_BOX, "$1")
++      .replace(MATH_COLOR, "")
++      .replace(MATH_HREF, "$1")
++      .replace(MATH_URL, "$1")
++      .replace(MATH_SQRT_OPT, (_, root: string, value: string) => {
++        return `${scriptMath(root, SUPERSCRIPT, "^")}√${groupedMath(value)}`;
++      })
++      .replace(MATH_SQRT, (_, value: string) => `√${groupedMath(value)}`)
++      .replace(MATH_FRAC, (_, top: string, bottom: string) => `${groupedMath(top)}/${groupedMath(bottom)}`)
++      .replace(MATH_WRAPPER, "$1");
++    if (cleaned === before) break;
++  }
++  return cleaned
++    .replace(/\\\\/gu, " ")
++    .replace(BARE_MATH_SYMBOL, (match, name: string) => MATH_SYMBOLS[name] ?? match)
++    .replace(/(?<!\\)\^\s*([^\s{}\\])/gu, (_, value: string) => scriptMath(value, SUPERSCRIPT, "^"))
++    .replace(/(?<!\\)_([^\s{}\\])/gu, (_, value: string) => scriptMath(value, SUBSCRIPT, "_"))
++    .replace(/(?<!\\)\^\s*\{([^{}]*)\}/gu, (_, value: string) => scriptMath(value, SUPERSCRIPT, "^"))
++    .replace(/(?<!\\)_\s*\{([^{}]*)\}/gu, (_, value: string) => scriptMath(value, SUBSCRIPT, "_"));
++}
++
++function cleanBareMathFormatting(text: string): string {
++  const format = BARE_FORMAT_START.test(text);
++  const math = startsWithBareMath(text);
++  if (!format && !math) return text;
++  let cleaned = text;
++  if (format) {
++    for (let pass = 0; pass < 12; pass += 1) {
++      const before = cleaned;
++      cleaned = cleaned
++        .replace(MATH_BLACKBOARD, (_, letter: string) => DOUBLE_STRUCK[letter] ?? letter)
++        .replace(MATH_FCOLOR_BOX, "$1")
++        .replace(MATH_TEXT_COLOR, "$1")
++        .replace(MATH_COLOR_BOX, "$1")
++        .replace(MATH_COLOR, "")
++        .replace(MATH_HREF, "$1")
++        .replace(MATH_URL, "$1")
++        .replace(MATH_WRAPPER, "$1");
++      if (cleaned === before) break;
++    }
++    cleaned = cleaned.replace(BARE_WRAPPER_PREFIX, "");
++  }
++  if (math) cleaned = cleanBareMath(cleaned);
++  for (let pass = 0; pass < 12; pass += 1) {
++    const before = cleaned;
++    cleaned = cleaned
++      .replace(BARE_TAIL_COMMAND_ARG, (_, prefix: string) => prefix)
++      .replace(BARE_TAIL_MATH, (_, prefix: string) => prefix)
++      .replace(BARE_TAIL_COMMAND, (match, prefix: string, name: string) =>
++        isBareTeXCommandPrefix(name) ? prefix : match,
++      );
++    if (cleaned === before) break;
++  }
++  return cleaned;
++}
++
+ function plainTextOf({ tokens }: Tokens.TableCell): string {
+   const text = inlineText(tokens);
+   return parseInlineSparkline(text) ? "" : text;
+@@ -83,8 +520,13 @@ function plainText(node: Token, separator = " "): string {
+     for (const row of node.rows) cells.push(...row.map(plainTextOf));
+     return cells.filter(Boolean).join(" ");
+   }
++  if (node.type === "inlineMath" || node.type === "blockMath") {
++    if ("text" in node && typeof node.text === "string") return mathText(node.text);
++  }
+   if ("tokens" in node && Array.isArray(node.tokens)) return inlineText(node.tokens, separator);
+-  if ("text" in node && typeof node.text === "string") return node.text;
++  if ("text" in node && typeof node.text === "string") {
++    return node.type === "text" ? cleanBareMathFormatting(node.text) : node.text;
++  }
+   return node.raw;
+ }
+ 
+@@ -175,8 +617,9 @@ function blockText(token: Token): string {
+   if (isList(token)) return listLines(token, 0).join("\n");
+   switch (token.type) {
+     case "code":
+-    case "blockMath":
+       return typeof token.text === "string" ? token.text : token.raw;
++    case "blockMath":
++      return typeof token.text === "string" ? mathText(token.text) : token.raw;
+     case "blockquote":
+       return (token.tokens ?? []).map(blockText).filter(Boolean).join("\n");
+     case "table":
 diff --git a/packages/contracts/src/team-protocol/channel-stopped-work-v1.ts b/packages/contracts/src/team-protocol/channel-stopped-work-v1.ts
-index 4bea1f47..6605d521 100644
+index 4bea1f47cfe7fe0986f231f30f1751bbabcc09f4..6605d52177e29a22a146bc07ba3b28754244331f 100644
 --- a/packages/contracts/src/team-protocol/channel-stopped-work-v1.ts
 +++ b/packages/contracts/src/team-protocol/channel-stopped-work-v1.ts
 @@ -26,6 +26,12 @@ function endedWork(value: unknown): TeamProtocolV2Json {
@@ -151,7 +629,7 @@ index 4bea1f47..6605d521 100644
      return projected;
    return Array.isArray(projected.threads)
 diff --git a/packages/i18n/src/messages/ar/conversation.ts b/packages/i18n/src/messages/ar/conversation.ts
-index 45684b19..aaf6d1f5 100644
+index 45684b19ac70fda2ecc89bdcbef75c970efd5ed2..aaf6d1f51326580418136b8905ed0c84400166b7 100644
 --- a/packages/i18n/src/messages/ar/conversation.ts
 +++ b/packages/i18n/src/messages/ar/conversation.ts
 @@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
@@ -169,7 +647,7 @@ index 45684b19..aaf6d1f5 100644
    "conversation.globalSearch.filter": "تصفية النتائج",
    "conversation.globalSearch.tab.all": "الكل",
 diff --git a/packages/i18n/src/messages/de/conversation.ts b/packages/i18n/src/messages/de/conversation.ts
-index 1673ce52..cec4fee1 100644
+index 1673ce523b6a2a038e04b46d3251a3dc8b1f6d9c..cec4fee12b1fc5a3da8cce37f4130af917d1e8c4 100644
 --- a/packages/i18n/src/messages/de/conversation.ts
 +++ b/packages/i18n/src/messages/de/conversation.ts
 @@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
@@ -187,7 +665,7 @@ index 1673ce52..cec4fee1 100644
    "conversation.globalSearch.filter": "Ergebnisse filtern",
    "conversation.globalSearch.tab.all": "Alle",
 diff --git a/packages/i18n/src/messages/en/conversation.ts b/packages/i18n/src/messages/en/conversation.ts
-index 80853d6f..cabd373a 100644
+index 80853d6f6ea58bf6b73eb2e73c2fffe040148272..cabd373a04beed084bb322211fd27598facfef2c 100644
 --- a/packages/i18n/src/messages/en/conversation.ts
 +++ b/packages/i18n/src/messages/en/conversation.ts
 @@ -1,6 +1,13 @@
@@ -205,7 +683,7 @@ index 80853d6f..cabd373a 100644
    "conversation.globalSearch.filter": "Filter results",
    "conversation.globalSearch.tab.all": "All",
 diff --git a/packages/i18n/src/messages/es/conversation.ts b/packages/i18n/src/messages/es/conversation.ts
-index e299e8a4..04e77a07 100644
+index e299e8a43e47722a853e75ac65d6e8e76a1efa3c..04e77a07271c1c05bb18a75912491abc8bb03dc9 100644
 --- a/packages/i18n/src/messages/es/conversation.ts
 +++ b/packages/i18n/src/messages/es/conversation.ts
 @@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
@@ -223,7 +701,7 @@ index e299e8a4..04e77a07 100644
    "conversation.globalSearch.filter": "Filtrar los resultados",
    "conversation.globalSearch.tab.all": "Todo",
 diff --git a/packages/i18n/src/messages/fr/conversation.ts b/packages/i18n/src/messages/fr/conversation.ts
-index 17b292d5..56a4bbe8 100644
+index 17b292d573b84db00ec9e2ae036a609b636c951e..56a4bbe871911fb33a661282451810377fdd5f3e 100644
 --- a/packages/i18n/src/messages/fr/conversation.ts
 +++ b/packages/i18n/src/messages/fr/conversation.ts
 @@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
@@ -241,7 +719,7 @@ index 17b292d5..56a4bbe8 100644
    "conversation.globalSearch.filter": "Filtrer les résultats",
    "conversation.globalSearch.tab.all": "Tout",
 diff --git a/packages/i18n/src/messages/he/conversation.ts b/packages/i18n/src/messages/he/conversation.ts
-index 6e5df494..479927fc 100644
+index 6e5df4944590b17308d41606f5c5455bebebfb26..479927fc33a9e29b4c701a948443b19b87bd327d 100644
 --- a/packages/i18n/src/messages/he/conversation.ts
 +++ b/packages/i18n/src/messages/he/conversation.ts
 @@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
@@ -259,7 +737,7 @@ index 6e5df494..479927fc 100644
    "conversation.globalSearch.filter": "סינון תוצאות",
    "conversation.globalSearch.tab.all": "הכול",
 diff --git a/packages/i18n/src/messages/id/conversation.ts b/packages/i18n/src/messages/id/conversation.ts
-index 0b215024..8b30f09f 100644
+index 0b215024934a67c643985985073d7ca360c2a5f8..8b30f09fbe508e2d6f24d35d46ebd635f8cdfab8 100644
 --- a/packages/i18n/src/messages/id/conversation.ts
 +++ b/packages/i18n/src/messages/id/conversation.ts
 @@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
@@ -277,7 +755,7 @@ index 0b215024..8b30f09f 100644
    "conversation.globalSearch.filter": "Filter hasil",
    "conversation.globalSearch.tab.all": "Semua",
 diff --git a/packages/i18n/src/messages/it/conversation.ts b/packages/i18n/src/messages/it/conversation.ts
-index d5eadb39..a2b1fd66 100644
+index d5eadb39f2fd716c72350d687d6d297776eac70c..a2b1fd66500c2da667308113dab2623f530d3c9c 100644
 --- a/packages/i18n/src/messages/it/conversation.ts
 +++ b/packages/i18n/src/messages/it/conversation.ts
 @@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
@@ -295,7 +773,7 @@ index d5eadb39..a2b1fd66 100644
    "conversation.globalSearch.filter": "Filtra risultati",
    "conversation.globalSearch.tab.all": "Tutto",
 diff --git a/packages/i18n/src/messages/ja/conversation.ts b/packages/i18n/src/messages/ja/conversation.ts
-index 3871991e..674fd847 100644
+index 3871991e2bc43278e79c83ade2f485f99ef6268d..674fd8477425d178c4c6608c79f023f7e36341ac 100644
 --- a/packages/i18n/src/messages/ja/conversation.ts
 +++ b/packages/i18n/src/messages/ja/conversation.ts
 @@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
@@ -313,7 +791,7 @@ index 3871991e..674fd847 100644
    "conversation.globalSearch.filter": "結果を絞り込む",
    "conversation.globalSearch.tab.all": "すべて",
 diff --git a/packages/i18n/src/messages/ko/conversation.ts b/packages/i18n/src/messages/ko/conversation.ts
-index 53a80eb9..3017707d 100644
+index 53a80eb97872423b3080566c63dbdcdfeb6d027b..3017707dbda9eabfc65a475f281c8117ef613835 100644
 --- a/packages/i18n/src/messages/ko/conversation.ts
 +++ b/packages/i18n/src/messages/ko/conversation.ts
 @@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
@@ -331,7 +809,7 @@ index 53a80eb9..3017707d 100644
    "conversation.globalSearch.filter": "결과 필터",
    "conversation.globalSearch.tab.all": "전체",
 diff --git a/packages/i18n/src/messages/nl/conversation.ts b/packages/i18n/src/messages/nl/conversation.ts
-index bd37cbb1..f885a914 100644
+index bd37cbb1d9d7e82124f0a9a868f5c9e921821f57..f885a914cdaead8e10dbcfb33b0596a6f43feb86 100644
 --- a/packages/i18n/src/messages/nl/conversation.ts
 +++ b/packages/i18n/src/messages/nl/conversation.ts
 @@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
@@ -349,7 +827,7 @@ index bd37cbb1..f885a914 100644
    "conversation.globalSearch.filter": "Resultaten filteren",
    "conversation.globalSearch.tab.all": "Alles",
 diff --git a/packages/i18n/src/messages/pl/conversation.ts b/packages/i18n/src/messages/pl/conversation.ts
-index 67c2c138..20bb9af5 100644
+index 67c2c138256f7ee537a86ec14a8e4e8c319cc982..20bb9af5a1eed52b81798e85979fe5b06fe03006 100644
 --- a/packages/i18n/src/messages/pl/conversation.ts
 +++ b/packages/i18n/src/messages/pl/conversation.ts
 @@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
@@ -367,7 +845,7 @@ index 67c2c138..20bb9af5 100644
    "conversation.globalSearch.filter": "Filtruj wyniki",
    "conversation.globalSearch.tab.all": "Wszystko",
 diff --git a/packages/i18n/src/messages/pt/conversation.ts b/packages/i18n/src/messages/pt/conversation.ts
-index 200f584a..66f2d4fd 100644
+index 200f584a92e1f33af59df8b23eb142d6c0347c5b..66f2d4fd0b90991dfcf48f0649d2c09636f4e10a 100644
 --- a/packages/i18n/src/messages/pt/conversation.ts
 +++ b/packages/i18n/src/messages/pt/conversation.ts
 @@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
@@ -385,7 +863,7 @@ index 200f584a..66f2d4fd 100644
    "conversation.globalSearch.filter": "Filtrar os resultados",
    "conversation.globalSearch.tab.all": "Todos",
 diff --git a/packages/i18n/src/messages/ru/conversation.ts b/packages/i18n/src/messages/ru/conversation.ts
-index dc32c3d7..d237d235 100644
+index dc32c3d7a5b608eede5d5d905bca1b3f73a38a4b..d237d235c3febc50a61c0c40aae724ee2ce815a6 100644
 --- a/packages/i18n/src/messages/ru/conversation.ts
 +++ b/packages/i18n/src/messages/ru/conversation.ts
 @@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
@@ -403,7 +881,7 @@ index dc32c3d7..d237d235 100644
    "conversation.globalSearch.filter": "Отфильтровать результаты",
    "conversation.globalSearch.tab.all": "Все",
 diff --git a/packages/i18n/src/messages/th/conversation.ts b/packages/i18n/src/messages/th/conversation.ts
-index 490dba5e..3aaf165f 100644
+index 490dba5e2950be0c7dfdecb06f91b1875a1a86e8..3aaf165f6b88e18d1655f4ac18e47bdfa15882c5 100644
 --- a/packages/i18n/src/messages/th/conversation.ts
 +++ b/packages/i18n/src/messages/th/conversation.ts
 @@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
@@ -421,7 +899,7 @@ index 490dba5e..3aaf165f 100644
    "conversation.globalSearch.filter": "กรองผลลัพธ์",
    "conversation.globalSearch.tab.all": "ทั้งหมด",
 diff --git a/packages/i18n/src/messages/tr/conversation.ts b/packages/i18n/src/messages/tr/conversation.ts
-index dd1284e9..49e6f04b 100644
+index dd1284e95a1c99d535effbd0ca3338fa212a93ff..49e6f04b09c97ebbb12a3c336a3a7a02aab3bf71 100644
 --- a/packages/i18n/src/messages/tr/conversation.ts
 +++ b/packages/i18n/src/messages/tr/conversation.ts
 @@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
@@ -439,7 +917,7 @@ index dd1284e9..49e6f04b 100644
    "conversation.globalSearch.filter": "Sonuçları süz",
    "conversation.globalSearch.tab.all": "Hepsi",
 diff --git a/packages/i18n/src/messages/zh/conversation.ts b/packages/i18n/src/messages/zh/conversation.ts
-index b80570ec..c45d0feb 100644
+index b80570ec1bbecd604ca0333a5c2dca229e678b04..c45d0feb74c9f0d16045d38868ffcf4ec5ad1463 100644
 --- a/packages/i18n/src/messages/zh/conversation.ts
 +++ b/packages/i18n/src/messages/zh/conversation.ts
 @@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
@@ -457,7 +935,7 @@ index b80570ec..c45d0feb 100644
    "conversation.globalSearch.filter": "过滤结果",
    "conversation.globalSearch.tab.all": "所有",
 diff --git a/packages/team-client/src/channel-notifications.ts b/packages/team-client/src/channel-notifications.ts
-index 0633894b..cd1e8341 100644
+index 0633894b38bb99612fb5e084a3d4206eeddc6373..cd1e8341f200fcecb29f0f1e8593b857c10498bd 100644
 --- a/packages/team-client/src/channel-notifications.ts
 +++ b/packages/team-client/src/channel-notifications.ts
 @@ -151,7 +151,7 @@ export function withSideThreadSummaries(
@@ -478,7 +956,7 @@ index 0633894b..cd1e8341 100644
      failedWork,
      lastMessage,
 diff --git a/packages/ui/package.json b/packages/ui/package.json
-index f415f171..156e0b13 100644
+index f415f17151cdf33549b92aa9c1ae61d1d6b5dd99..156e0b1398f0a39facf68e9a8a9e8186612a4c52 100644
 --- a/packages/ui/package.json
 +++ b/packages/ui/package.json
 @@ -176,6 +176,7 @@
@@ -490,7 +968,7 @@ index f415f171..156e0b13 100644
      "./features/conversation/threads/thread-items": "./src/features/conversation/threads/thread-items.ts",
      "./features/conversation/threads/thread-types": "./src/features/conversation/threads/thread-types.ts",
 diff --git a/packages/ui/src/features/conversation/ConversationHeader.tsx b/packages/ui/src/features/conversation/ConversationHeader.tsx
-index 07937a24..fdef1563 100644
+index 07937a24149cc445f70289639a93051d9bf5eb9a..fdef1563cd620252b27be5ae8190c19abcabf53b 100644
 --- a/packages/ui/src/features/conversation/ConversationHeader.tsx
 +++ b/packages/ui/src/features/conversation/ConversationHeader.tsx
 @@ -23,6 +23,8 @@ export interface ConversationHeaderProps {
@@ -520,7 +998,7 @@ index 07937a24..fdef1563 100644
          <TabShape
            selected='.conversation-title[data-tab][data-selected], .agent-threads-tab[aria-selected="true"], .agent-threads-switcher'
 diff --git a/packages/ui/src/features/conversation/styles/agent-threads.css b/packages/ui/src/features/conversation/styles/agent-threads.css
-index 0569f67e..075bbb92 100644
+index 0569f67e54c88133ba9b28eaf479139751b58ec6..075bbb927f923bf6a8ed3c44a77c8f606ce92723 100644
 --- a/packages/ui/src/features/conversation/styles/agent-threads.css
 +++ b/packages/ui/src/features/conversation/styles/agent-threads.css
 @@ -185,6 +185,21 @@
@@ -546,7 +1024,7 @@ index 0569f67e..075bbb92 100644
    display: flex;
    white-space: nowrap;
 diff --git a/packages/ui/src/features/conversation/threads/ThreadHeader.tsx b/packages/ui/src/features/conversation/threads/ThreadHeader.tsx
-index 6b3ff723..f900d4ea 100644
+index 6b3ff7230c3b48ddb24857d6370819628a398fdd..f900d4ea971aa01dd7b6307296970d78a41996bb 100644
 --- a/packages/ui/src/features/conversation/threads/ThreadHeader.tsx
 +++ b/packages/ui/src/features/conversation/threads/ThreadHeader.tsx
 @@ -96,7 +96,7 @@ function ThreadRow(props: ThreadHeaderProps) {
@@ -583,7 +1061,7 @@ index 6b3ff723..f900d4ea 100644
      </Show>
    );
 diff --git a/packages/ui/src/features/conversation/threads/ThreadMenu.tsx b/packages/ui/src/features/conversation/threads/ThreadMenu.tsx
-index f16c5aac..0a178625 100644
+index f16c5aac8048aa02b6062d1ba7419ab903d16baf..0a178625311bda7fe49e91be28741d67eb47f9ae 100644
 --- a/packages/ui/src/features/conversation/threads/ThreadMenu.tsx
 +++ b/packages/ui/src/features/conversation/threads/ThreadMenu.tsx
 @@ -237,6 +237,18 @@ export function ThreadMenu(props: ThreadHeaderProps & { mode: ThreadRowMode }) {
@@ -606,7 +1084,7 @@ index f16c5aac..0a178625 100644
                <DropdownMenu.Separator />
                <ThreadMenuList {...props} preview={preview()} onActions={openRowActions} />
 diff --git a/packages/ui/src/features/conversation/threads/ThreadTabs.tsx b/packages/ui/src/features/conversation/threads/ThreadTabs.tsx
-index ec4524dc..45a97732 100644
+index ec4524dcb1d229dadef3fd32557e9cf25c2769f1..45a9773223a68c7bee420d9ba1b9d89252df56e2 100644
 --- a/packages/ui/src/features/conversation/threads/ThreadTabs.tsx
 +++ b/packages/ui/src/features/conversation/threads/ThreadTabs.tsx
 @@ -1,6 +1,6 @@
@@ -726,7 +1204,7 @@ index ec4524dc..45a97732 100644
                      menuOpen={isMenuTarget(thread().id)}
                      onClose={() => closeTab(thread().id)}
 diff --git a/packages/ui/src/features/conversation/threads/thread-items.ts b/packages/ui/src/features/conversation/threads/thread-items.ts
-index fd6726a7..12aea2ad 100644
+index fd6726a77e952f64171703706abccab833920d8a..12aea2ad9b0b2002b0d23d7be0477a0d18937f00 100644
 --- a/packages/ui/src/features/conversation/threads/thread-items.ts
 +++ b/packages/ui/src/features/conversation/threads/thread-items.ts
 @@ -1,4 +1,5 @@
@@ -769,7 +1247,7 @@ index fd6726a7..12aea2ad 100644
    if (task.liveMeeting) item.liveMeeting = true;
    return item;
 diff --git a/packages/ui/src/features/conversation/threads/thread-types.ts b/packages/ui/src/features/conversation/threads/thread-types.ts
-index 1675081d..d718a909 100644
+index 1675081d03661803ef90b6a5452bce728e7d80a0..d718a909e3ffdeded494f34db20bf37894ebd2f4 100644
 --- a/packages/ui/src/features/conversation/threads/thread-types.ts
 +++ b/packages/ui/src/features/conversation/threads/thread-types.ts
 @@ -17,6 +17,8 @@ export interface ThreadItem {
@@ -792,7 +1270,7 @@ index 1675081d..d718a909 100644
    tabs: readonly ThreadItem[];
    besideIds?: readonly string[] | undefined;
 diff --git a/packages/ui/src/sliding-tabs.tsx b/packages/ui/src/sliding-tabs.tsx
-index 9e5869d1..a1ba51a3 100644
+index 9e5869d17d0448b2c24d08175b9f1fa4b5aa37fb..a1ba51a3fa067ee54da7f83bca5018fbcba92a6b 100644
 --- a/packages/ui/src/sliding-tabs.tsx
 +++ b/packages/ui/src/sliding-tabs.tsx
 @@ -60,6 +60,12 @@ function SlidingTabsTrigger(props: SlidingTabsTriggerProps) {
@@ -809,7 +1287,7 @@ index 9e5869d1..a1ba51a3 100644
    const others = omit(props, "class", "children");
    return (
 diff --git a/scripts/channel-notifications-e2e.ts b/scripts/channel-notifications-e2e.ts
-index 9d3ffbb9..539b2511 100644
+index 9d3ffbb987216d534196f73336fed614b7aa3ca7..539b251126094baf1290a1bd5ee88554d993a2b1 100644
 --- a/scripts/channel-notifications-e2e.ts
 +++ b/scripts/channel-notifications-e2e.ts
 @@ -732,6 +732,25 @@ try {
@@ -846,8 +1324,21 @@ index 9d3ffbb9..539b2511 100644
      const helperTitle = english("notification.channelTitle", { agent: helper.name, channel: pair.name });
      assert.deepEqual(contents(besideMutedStop), [[helperTitle, body]], "A muted agent's stop hid another stop.");
      assert.deepEqual(
+diff --git a/scripts/thinking-step-long-text-e2e.ts b/scripts/thinking-step-long-text-e2e.ts
+index 72a7056dd2fa5388370c8076a2f62504a3f5b291..d98c6f29ea79fe6f9db2acbdf4be788c94fd2745 100644
+--- a/scripts/thinking-step-long-text-e2e.ts
++++ b/scripts/thinking-step-long-text-e2e.ts
+@@ -236,7 +236,7 @@ try {
+     assert.equal(desktopThought(thought), thought, "a short thinking step changed");
+     report.short.push({ text: thought, preview: markdownPreviewText(thought) });
+   }
+-  assert.equal(report.short[0]?.preview, "Ask @Research about x^2 and chart.png.");
++  assert.equal(report.short[0]?.preview, "Ask @Research about x² and chart.png.");
+   assert.equal(report.short[1]?.preview, "Check y and z with bold and code.");
+   const mentions: string[] = [];
+   const body = "See @[A](agent:a) @[B](skill:b) @[C](mcp:c) @[Tab](tab:t) @[Hi](quote:q) @[Chat](thread:h)";
 diff --git a/src/backend/agent/turn-lifecycle.ts b/src/backend/agent/turn-lifecycle.ts
-index 90db8877..05bb3aae 100644
+index 90db8877251f4d7ba59865f4f2d09c0d12de127c..05bb3aaeb55bd5db14708b01e7f3b6392ddbc65d 100644
 --- a/src/backend/agent/turn-lifecycle.ts
 +++ b/src/backend/agent/turn-lifecycle.ts
 @@ -4739,15 +4739,21 @@ export class TurnLifecycle {
@@ -918,7 +1409,7 @@ index 90db8877..05bb3aae 100644
      this.#conversation.emitConversation(snapshot);
    }
 diff --git a/src/backend/channel-service.ts b/src/backend/channel-service.ts
-index bea1976f..ad1f03ae 100644
+index bea1976fc49fd9555ad544e4fb9b0d2772443be6..ad1f03ae8b676dda05fc416ed1c57d7a6fed4b26 100644
 --- a/src/backend/channel-service.ts
 +++ b/src/backend/channel-service.ts
 @@ -99,6 +99,7 @@ import {
@@ -938,7 +1429,7 @@ index bea1976f..ad1f03ae 100644
    return (
      message.author === "assistant" ||
 diff --git a/src/backend/channel-store.ts b/src/backend/channel-store.ts
-index a5d52414..dc892696 100644
+index a5d524149a10bb4112b035bf92e97f0d27f014af..dc8926962c633058689d00f2c96cc11eae19eb37 100644
 --- a/src/backend/channel-store.ts
 +++ b/src/backend/channel-store.ts
 @@ -113,8 +113,13 @@ const OLDER_EXTENT_FROM_START_SQL = `SELECT COUNT(*) AS older_count,
@@ -1052,7 +1543,7 @@ index a5d52414..dc892696 100644
        throughSequence: newest ? requiredNumberColumn(newest, "sequence") : 0,
        messageBytes,
 diff --git a/src/renderer/src/features/channels/WorkspaceChannelConversation.tsx b/src/renderer/src/features/channels/WorkspaceChannelConversation.tsx
-index bf964c41..497bbba5 100644
+index bf964c416efc53e9fba66c7190aa8b0ecc6190cc..497bbba57c9772c87cb074bc6c52a5b1c77a5b13 100644
 --- a/src/renderer/src/features/channels/WorkspaceChannelConversation.tsx
 +++ b/src/renderer/src/features/channels/WorkspaceChannelConversation.tsx
 @@ -1,3 +1,4 @@
@@ -1077,7 +1568,7 @@ index bf964c41..497bbba5 100644
        onUpdateAgent={updateAgent}
        onSetAgentAvatar={setAgentAvatar}
 diff --git a/src/renderer/src/features/channels/channel-threads.ts b/src/renderer/src/features/channels/channel-threads.ts
-index daf70ee9..e3fc60f0 100644
+index daf70ee992623f20a3c030b444771e1e38024a65..e3fc60f0fbf0dc59a6f9e666d46303bc66f3eee6 100644
 --- a/src/renderer/src/features/channels/channel-threads.ts
 +++ b/src/renderer/src/features/channels/channel-threads.ts
 @@ -20,13 +20,26 @@ export interface ChannelThreadsInput {
@@ -1127,7 +1618,7 @@ index daf70ee9..e3fc60f0 100644
  }
  
 diff --git a/src/renderer/src/features/channels/channels-controller.ts b/src/renderer/src/features/channels/channels-controller.ts
-index 4594184d..43afb04d 100644
+index 4594184d0235adb6169de70561667411f03b0909..43afb04d89371b620e2a9d018c16f9185a6465a9 100644
 --- a/src/renderer/src/features/channels/channels-controller.ts
 +++ b/src/renderer/src/features/channels/channels-controller.ts
 @@ -118,13 +118,14 @@ function channelAction(input: ChannelCommand, creating: boolean, page: ChannelPa
@@ -1147,7 +1638,7 @@ index 4594184d..43afb04d 100644
      ...(failedWork === undefined ? {} : { failedWork }),
      ...(threads === undefined ? {} : { threads }),
 diff --git a/src/renderer/src/features/conversation/ConversationHeader.tsx b/src/renderer/src/features/conversation/ConversationHeader.tsx
-index 82fc0368..ba4ff7e2 100644
+index 82fc03687f313133769318ea652a9a8f8a079ca1..ba4ff7e2a02b9241a5b35bb43597d87b5eb5f609 100644
 --- a/src/renderer/src/features/conversation/ConversationHeader.tsx
 +++ b/src/renderer/src/features/conversation/ConversationHeader.tsx
 @@ -16,6 +16,7 @@ import { DRAFT_THREAD_ID, MAIN_THREAD_ID } from "@openbot/ui/features/conversati
@@ -1190,7 +1681,7 @@ index 82fc0368..ba4ff7e2 100644
                onMoveToSide={moveThreadToPanel}
 diff --git a/src/renderer/src/features/conversation/FrontPageHeader.tsx b/src/renderer/src/features/conversation/FrontPageHeader.tsx
 new file mode 100644
-index 00000000..40974f3b
+index 0000000000000000000000000000000000000000..40974f3b05352ae533f22feab1dbacdc91770b9d
 --- /dev/null
 +++ b/src/renderer/src/features/conversation/FrontPageHeader.tsx
 @@ -0,0 +1,113 @@
@@ -1309,10 +1800,10 @@ index 00000000..40974f3b
 +}
 diff --git a/src/renderer/src/features/conversation/FrontPageStrip.tsx b/src/renderer/src/features/conversation/FrontPageStrip.tsx
 new file mode 100644
-index 00000000..5d4de20b
+index 0000000000000000000000000000000000000000..8af7c88173043fc145e06c87dd804c35be816c9f
 --- /dev/null
 +++ b/src/renderer/src/features/conversation/FrontPageStrip.tsx
-@@ -0,0 +1,280 @@
+@@ -0,0 +1,296 @@
 +import { Button } from "@openbot/ui";
 +import { useText } from "@openbot/ui/text";
 +import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
@@ -1371,12 +1862,15 @@ index 00000000..5d4de20b
 +  });
 +  createEffect(watchKey, (key) => {
 +    const target = trigger();
-+    // A new turn starts a new read. The last reply stays on the card until that read ends.
-+    setReceived((value) =>
-+      value && value.trigger === target
-+        ? { trigger: value.trigger, line: { ...value.line, now: undefined, ask: undefined, waiting: undefined } }
-+        : undefined,
-+    );
++    // A new turn starts a new read. The last words stay on the card until that read ends.
++    setReceived((value) => {
++      if (!value || value.trigger !== target) return undefined;
++      const { now, summary = now, ...kept } = value.line;
++      return {
++        trigger: value.trigger,
++        line: { ...kept, now: undefined, ask: undefined, waiting: undefined, summary },
++      };
++    });
 +    if (!key || !target) {
 +      close();
 +      return;
@@ -1557,13 +2051,26 @@ index 00000000..5d4de20b
 +                  {parts()[0]} <em>{parts()[1]}</em>
 +                </h2>
 +                <div class="front-page-brief" aria-live="polite">
-+                  <Show when={brief()?.now}>{(text) => <p class="front-page-now">{text()}</p>}</Show>
++                  {/* The step and the words of a running turn change all the time, so a screen reader does not read each change. */}
++                  <Show when={brief()?.now}>
++                    {(text) => (
++                      <p class="front-page-now" aria-live="off">
++                        {text()}
++                      </p>
++                    )}
++                  </Show>
 +                  <Show when={brief()?.ask}>{(text) => <p class="front-page-ask">{text()}</p>}</Show>
 +                  <Show when={brief()?.summary}>
 +                    {(text) => (
-+                      <p class="front-page-summary">
-+                        <Show when={replied()}>{(at) => <time>{at()} </time>}</Show>
-+                        {text()}
++                      <p
++                        class="front-page-summary"
++                        data-writing={brief()?.writing ? "" : undefined}
++                        aria-live={brief()?.writing ? "off" : undefined}
++                      >
++                        <span>
++                          <Show when={replied()}>{(at) => <time>{at()} </time>}</Show>
++                          {text()}
++                        </span>
 +                      </p>
 +                    )}
 +                  </Show>
@@ -1594,7 +2101,7 @@ index 00000000..5d4de20b
 +  );
 +}
 diff --git a/src/renderer/src/features/conversation/WorkspaceConversation.tsx b/src/renderer/src/features/conversation/WorkspaceConversation.tsx
-index b64a725b..524a8fa2 100644
+index b64a725b1ad942c43a683decba4d7d748ddde900..524a8fa298bb4687fd0c3346a0d9f7c1799783ab 100644
 --- a/src/renderer/src/features/conversation/WorkspaceConversation.tsx
 +++ b/src/renderer/src/features/conversation/WorkspaceConversation.tsx
 @@ -1,3 +1,4 @@
@@ -1619,7 +2126,7 @@ index b64a725b..524a8fa2 100644
          agentWaits={agentWaits()}
          teammateThreads={shownTeammateThreads()}
 diff --git a/src/renderer/src/features/conversation/conversation-types.ts b/src/renderer/src/features/conversation/conversation-types.ts
-index 3847e888..df6a5642 100644
+index 3847e888264110cf5dfec1c7e13e6f9770d7c699..df6a5642b66405c8f0760885133d0dd317a46e30 100644
 --- a/src/renderer/src/features/conversation/conversation-types.ts
 +++ b/src/renderer/src/features/conversation/conversation-types.ts
 @@ -160,6 +160,7 @@ export interface ConversationChannelSettingsPaneProps {
@@ -1632,7 +2139,7 @@ index 3847e888..df6a5642 100644
    channel?: ConversationChannelSource | undefined;
 diff --git a/src/renderer/src/features/conversation/front-page-bell.svg b/src/renderer/src/features/conversation/front-page-bell.svg
 new file mode 100644
-index 00000000..76f33cdb
+index 0000000000000000000000000000000000000000..76f33cdb84b000dbcd98e7586ceeaa768f200f8f
 --- /dev/null
 +++ b/src/renderer/src/features/conversation/front-page-bell.svg
 @@ -0,0 +1,15 @@
@@ -1653,17 +2160,17 @@ index 00000000..76f33cdb
 +</g></svg>
 diff --git a/src/renderer/src/features/conversation/front-page-board.svg b/src/renderer/src/features/conversation/front-page-board.svg
 new file mode 100644
-index 00000000..625cc343
+index 0000000000000000000000000000000000000000..625cc3434c27467b7377aaa882418a505c0e3340
 --- /dev/null
 +++ b/src/renderer/src/features/conversation/front-page-board.svg
 @@ -0,0 +1 @@
 +<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" stroke-linecap="round" stroke-linejoin="round"><g id="ink2"><g id="i2-board"><path d="M19 41Q48 42 80 40L81 72Q81 80 74 80L26 81Q20 81 20 74Z" fill="#ff624a" stroke="#28222b" stroke-width="4" class="ink-main" /><path d="M20 42L80 41V50L20 51Z" fill="#28222b" stroke="#28222b" stroke-width="3" /><path d="M31 43l-5 6h9l5-6ZM50 43l-5 6h9l5-6ZM69 42l-5 6h9l5-6Z" fill="#fffaf0" stroke="#fffaf0" stroke-width="1" /><path d="M44 57Q45 55 48 57L61 64Q64 66 60 68L46 75Q43 76 43 73Z" fill="#fffaf0" stroke="#28222b" stroke-width="3.3" /><path d="M26 61l.5 9" fill="none" stroke="#fffaf0" stroke-width="2.6" /></g><g id="i2-lid"><path d="M18 42L17 31Q43 29 78 30L80 41Z" fill="#28222b" stroke="#28222b" stroke-width="3" /><path d="M29 32l6 8h9l-6-8ZM48 32l6 7h9l-6-7ZM67 32l6 7h5l-1-7Z" fill="#fffaf0" stroke="#fffaf0" stroke-width="1" /><circle cx="23" cy="37" r="2.4" fill="#fffaf0" /></g><g id="i2-spark"><path d="M70 25l5-8M78 30l7-4M61 24l-1-8" fill="none" stroke="#b83828" stroke-width="3.8" /></g></g></svg>
 diff --git a/src/renderer/src/features/conversation/front-page-brief.test.ts b/src/renderer/src/features/conversation/front-page-brief.test.ts
 new file mode 100644
-index 00000000..c1ba0588
+index 0000000000000000000000000000000000000000..6106749312b1da53267014bacd379f4153a4bfb2
 --- /dev/null
 +++ b/src/renderer/src/features/conversation/front-page-brief.test.ts
-@@ -0,0 +1,160 @@
+@@ -0,0 +1,245 @@
 +import type { AgentTask, ConversationMessage } from "@openbot/contracts/ipc";
 +import { withChannelStoppedWork } from "@openbot/contracts/team-protocol/channel-stopped-work-v1";
 +import { CHANNEL_ROUTES } from "@openbot/contracts/team-protocol/channels-v1";
@@ -1700,6 +2207,91 @@ index 00000000..c1ba0588
 +    const withdrawn = plan("inProgress");
 +    if (withdrawn.plan) withdrawn.plan.currentTaskLine = "";
 +    expect(frontPageBrief([reply, note, withdrawn], "t2").now).toBe("Checking the build");
++  });
++  it("shows the live step, and the latest words of the turn below it", () => {
++    const later = row({ itemType: "commentary", text: "Now the tests", createdAt: "2026-12-31T02:00:00Z" });
++    expect(frontPageBrief([reply, note, later], "t2", "Reading a file")).toMatchObject({
++      now: "Reading a file",
++      ask: undefined,
++      summary: "Now the tests",
++      at: later.createdAt,
++    });
++    expect(frontPageBrief([reply, note, plan("inProgress")], "t2", "Reading a file")).toMatchObject({
++      now: "Run tests · Reading a file",
++      summary: "Checking the build",
++    });
++  });
++  it("shows the last reply below the live step until the turn has words", () => {
++    expect(frontPageBrief([reply], "t2", "Reading a file")).toMatchObject({
++      now: "Reading a file",
++      ask: undefined,
++      summary: "Unused code is out. May we merge it?",
++      at: reply.createdAt,
++    });
++  });
++  it("shows an answer while the agent writes it, without the old reply", () => {
++    expect(frontPageBrief([reply, note, row({ status: "streaming", text: "All **checks**" })], "t2")).toMatchObject({
++      now: undefined,
++      writing: true,
++      summary: "All checks",
++    });
++    const writing = row({ status: "streaming", text: "All checks" });
++    expect(frontPageBrief([reply, plan("inProgress"), writing], "t2", "Reading a file")).toMatchObject({
++      now: "Run tests",
++      summary: "All checks",
++    });
++  });
++  it("does not show a live step when no turn runs", () => {
++    expect(frontPageBrief([reply], null, "Reading a file").now).toBeUndefined();
++  });
++  it("shows coloured text as plain words", () => {
++    const coloured = String.raw`$\textcolor{#FFE066}{\textsf{A public Claude mod already}}$ $\textcolor{#FFE066}{\textsf{saves 40\% \& \$5}}$`;
++    const words = "A public Claude mod already saves 40% & $5";
++    expect(frontPageBrief([row({ text: coloured })]).summary).toBe(words);
++    expect(frontPageBrief([row({ itemType: "commentary", text: coloured })], "t2").now).toBe(words);
++    const planned = plan("inProgress");
++    if (planned.plan) planned.plan.currentTaskLine = coloured;
++    expect(frontPageBrief([planned], "t2").now).toBe(words);
++  });
++  it("shows no code while the agent writes coloured text", () => {
++    const text = String.raw`Hello $\textcolor{#FFE066}{\textsf{A pub}}$`;
++    const seen = Array.from(
++      { length: text.length - 6 },
++      (_, end) => frontPageBrief([row({ status: "streaming", text: text.slice(0, end + 7) })], "t2").summary,
++    );
++    expect([...new Set(seen)]).toEqual(["Hello $", "Hello", "Hello A", "Hello A p", "Hello A pu", "Hello A pub"]);
++  });
++  it("keeps the words around a whole formula and a price while the agent writes", () => {
++    const seen = (text: string) => frontPageBrief([row({ status: "streaming", text })], "t2").summary;
++    expect(seen(String.raw`Hello $\textcolor{#FFE066}{\textsf{Done}}$: see C:\temp`)).toBe(
++      String.raw`Hello Done: see C:\temp`,
++    );
++    expect(seen(String.raw`It costs $5 in C:\temp`)).toBe(String.raw`It costs $5 in C:\temp`);
++    expect(seen(String.raw`Done $x$ and $\textcolor{#FF`)).toBe("Done x and");
++  });
++  it("shows a formula over many lines only when it is whole", () => {
++    const seen = (text: string) => frontPageBrief([row({ status: "streaming", text })], "t2").summary;
++    const open = String.raw`Area:
++
++$$
++x = \frac{a}{b`;
++    expect(seen(open)).toBe("Area:");
++    expect(seen(`${open}}\n$$\n\nNext`)).toBe("Area: x = a/b Next");
++  });
++  it("shows the newest words of a long answer while the agent writes it, then its start", () => {
++    const text = `First line\n\n${"More words here. ".repeat(600)}\n\nThe last line`;
++    const seen = frontPageBrief([row({ status: "streaming", text })], "t2").summary;
++    expect(seen).toMatch(/^….*The last line$/u);
++    expect(seen?.length).toBeLessThanOrEqual(601);
++    expect(frontPageBrief([row({ text })]).summary).toMatch(/^First line More words/u);
++  });
++  it("keeps the latest note until an answer has a readable word", () => {
++    const opening = row({ status: "streaming", text: String.raw`$\textcolor{#FF` });
++    expect(frontPageBrief([reply, note, opening], "t2", "Reading a file")).toMatchObject({
++      now: "Reading a file",
++      writing: false,
++      summary: "Checking the build",
++    });
 +  });
 +  it("shows the last reply and its question when idle", () => {
 +    expect(frontPageBrief([reply, note])).toMatchObject({
@@ -1826,26 +2418,32 @@ index 00000000..c1ba0588
 +});
 diff --git a/src/renderer/src/features/conversation/front-page-brief.ts b/src/renderer/src/features/conversation/front-page-brief.ts
 new file mode 100644
-index 00000000..14527e8c
+index 0000000000000000000000000000000000000000..047d780714a187b6537b9ec46ae4425e5784fc4a
 --- /dev/null
 +++ b/src/renderer/src/features/conversation/front-page-brief.ts
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,102 @@
 +import { type ConversationMessage, isAgentAnswer } from "@openbot/contracts/ipc";
 +import { markdownPreviewSource, markdownPreviewText } from "@openbot/contracts/markdown-preview-text";
++import { cleanAgentMessageText } from "@openbot/team-client/agent-message-text";
 +
 +export interface FrontPageBrief {
-+  /** What the agent does at this moment, or why it stopped. */
++  /** What the agent does at this moment: the plan step and the live step, else its latest words. Or why it stopped. */
 +  now?: string | undefined;
 +  /** The question that the agent asks the user. */
 +  ask?: string | undefined;
 +  /** The agent cannot continue before the user answers. */
 +  waiting?: boolean | undefined;
-+  /** The start of the last finished reply. */
++  /** The agent writes the words in `summary` at this moment, so they are its newest words, not the start. */
++  writing?: boolean | undefined;
++  /** The latest words of the running turn. Before the first words, and when idle, the start of the last finished reply. */
 +  summary?: string | undefined;
++  /** When the words in `summary` were written. */
 +  at?: string | undefined;
 +}
 +
 +const LIMIT = 600;
++/** Enough source for LIMIT shown characters, also when each word is coloured. */
++const NEWEST_SOURCE = 4_000;
 +/**
 + * Older remote servers do not send activeTurnId, so the newest message names the turn unless that turn ended.
 + * A finished note cannot show that its turn was stopped, so a retry there can show the old note until the next one.
@@ -1856,34 +2454,79 @@ index 00000000..14527e8c
 +  return ended ? null : turnId;
 +}
 +
-+const plain = (text: string) => markdownPreviewText(markdownPreviewSource(text));
++const plain = (text: string) => markdownPreviewText(markdownPreviewSource(cleanAgentMessageText(text)));
 +
-+export function frontPageBrief(messages: readonly ConversationMessage[], turn?: string | null): FrontPageBrief {
++/** Coloured text and formulas have no closing sign while the agent writes them. The words show, the open code does not. */
++const OPEN_COLOUR = /\$\\textcolor\{[^{}$]*\}\{\\textsf\{((?:\\[^A-Za-z]|[^$}\\])*)\\?\}{0,2}$/u;
++const WHOLE_FORMULA = /(?<![\\$])(\$\$?)(?=[^\s$])(?:\\.|[^$\\])*(?<!\s)\1/gu;
++const OPEN_FORMULA = /(?<![\\$])\$\$?(?![\s\d$])(?=[^$\\]*\\)(?:\\.|[^$\\])*\\?$/u;
++const WHOLE_BLOCK = /\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]/gu;
++const OPEN_BLOCK = /(?:^|\n) {0,3}(?:\$\$|\\\[)(?:(?!\n\n)[\s\S])*$/u;
++const blank = (code: string) => " ".repeat(code.length);
++function withoutOpenCode(text: string): string {
++  const block = text.replace(WHOLE_BLOCK, blank).search(OPEN_BLOCK);
++  if (block >= 0) return text.slice(0, block);
++  const shown = text.replace(OPEN_COLOUR, (_, words: string) => words.replace(/\\([$%&#_{}])/gu, "$1"));
++  const start = shown.lastIndexOf("\n") + 1;
++  // The closing sign of a whole formula must not look like the start of an open one.
++  const line = shown.slice(start).replace(WHOLE_FORMULA, blank);
++  const open = line.search(OPEN_FORMULA);
++  return open < 0 ? shown : shown.slice(0, start + open);
++}
++
++/** The newest words of a text that the agent still writes. */
++function newestWords(text: string): string {
++  const shown = withoutOpenCode(text);
++  const cut = Math.max(0, shown.length - NEWEST_SOURCE);
++  // A cut at a line start leaves each formula whole. Only a very long line is cut in the middle.
++  const line = cut && shown.lastIndexOf("\n", cut) + 1;
++  const words = plain(shown.slice(cut - line > NEWEST_SOURCE ? cut : line));
++  return words.length > LIMIT ? `…${words.slice(-LIMIT).replace(/^\S{0,30}\s+/u, "")}` : words;
++}
++
++function spokenWords(item: ConversationMessage): string {
++  if (!isAgentAnswer(item) && item.itemType !== "commentary") return "";
++  return item.status === "streaming" ? newestWords(item.text) : plain(item.text).slice(0, LIMIT);
++}
++
++/** `progress` is the live step of the turn, already in the language of the user. */
++export function frontPageBrief(
++  messages: readonly ConversationMessage[],
++  turn?: string | null,
++  progress?: string,
++): FrontPageBrief {
 +  const own = messages.filter((item) => item.author === "assistant" && !item.senderAgentId);
 +  const rows = turn ? own.filter((item) => item.turnId === turn) : [];
 +  const plan = rows.findLast((item) => item.itemType === "plan")?.plan;
 +  const step = plan?.steps.find((item) => item.status === "inProgress");
-+  const note = rows.findLast((item) => item.itemType === "commentary" && item.text.trim());
++  // An answer that has no readable word yet does not replace the note before it.
++  const words = rows.findLast((item) => spokenWords(item) !== "");
++  const writing = words?.status === "streaming";
++  const said = words ? spokenWords(words) : "";
 +  // Servers without currentTaskLine still send the steps.
 +  const line = plan?.currentTaskLine ?? (step?.activeText || step?.text);
-+  const now = line || (note && plain(note.text).slice(0, LIMIT));
++  // While the agent writes, its last step is over.
++  const action = turn && !writing ? progress : undefined;
++  const steps = [...new Set([line && plain(line), action])].filter(Boolean).join(" · ");
 +  const open = rows.findLast((item) => item.questionPrompt?.resolution === null)?.questionPrompt?.questions[0];
 +  const answer = own.findLast((item) => item.status === "completed" && isAgentAnswer(item));
 +  const reply = answer ? plain(answer.text) : "";
 +  // A reply that ends with a question also asks the user, but only while no later turn runs.
 +  const asked = turn ? undefined : reply.match(/[^.!?。！？]+[?？]$/u)?.[0].trim();
-+  const ask = open && !open.isSecret ? open.question : asked;
++  const ask = open && !open.isSecret ? plain(open.question) : asked;
++  // An old reply below the words of the running turn looks like news, so it goes away.
++  const body = said ? { summary: steps || writing ? said : undefined, at: words?.createdAt } : undefined;
 +  return {
-+    now: now || undefined,
++    now: steps || (writing ? undefined : said) || undefined,
 +    ask: ask === reply ? undefined : ask,
 +    waiting: open !== undefined,
-+    summary: reply.slice(0, LIMIT) || undefined,
-+    at: answer?.createdAt,
++    writing,
++    ...(body ?? { summary: reply.slice(0, LIMIT) || undefined, at: answer?.createdAt }),
 +  };
 +}
 diff --git a/src/renderer/src/features/conversation/front-page-cards.svg b/src/renderer/src/features/conversation/front-page-cards.svg
 new file mode 100644
-index 00000000..5dd1af8b
+index 0000000000000000000000000000000000000000..5dd1af8b81d7d6ea44d44754acea41b34fa2f189
 --- /dev/null
 +++ b/src/renderer/src/features/conversation/front-page-cards.svg
 @@ -0,0 +1,15 @@
@@ -1904,14 +2547,14 @@ index 00000000..5dd1af8b
 +</g></svg>
 diff --git a/src/renderer/src/features/conversation/front-page-flask.svg b/src/renderer/src/features/conversation/front-page-flask.svg
 new file mode 100644
-index 00000000..baee2f02
+index 0000000000000000000000000000000000000000..baee2f02e113d4af1d9563b45e1a2f8e1c6f7c23
 --- /dev/null
 +++ b/src/renderer/src/features/conversation/front-page-flask.svg
 @@ -0,0 +1 @@
 +<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" stroke-linecap="round" stroke-linejoin="round"><g id="ink4"><g transform="rotate(0.00 50 85)"><path d="M41.01 24.21 L41.02 25.22 L40.99 26.25 L40.88 27.35 L40.72 28.53 L40.53 29.76 L40.40 31.01 L40.38 32.25 L40.49 33.45 L40.68 34.60 L40.90 35.72 L41.07 36.87 L41.16 38.07 L41.17 39.36 L41.15 40.72 L40.56 41.96 L40.02 43.20 L39.53 44.40 L39.05 45.53 L38.51 46.58 L37.85 47.57 L37.08 48.54 L36.23 49.53 L35.38 50.57 L34.60 51.65 L33.92 52.74 L33.32 53.82 L32.75 54.83 L32.16 55.76 L31.51 56.62 L30.82 57.44 L30.13 58.27 L29.50 59.15 L28.98 60.12 L28.57 61.17 L28.21 62.27 L27.82 63.39 L27.35 64.47 L26.77 65.52 L26.10 66.52 L25.39 67.51 L24.72 68.53 L24.10 69.60 L23.52 70.76 L22.94 71.97 L22.30 73.22 L21.97 74.80 L21.56 76.32 L21.12 77.75 L20.72 79.11 L20.42 80.41 L21.45 81.14 L22.57 81.89 L23.71 82.70 L24.82 83.55 L25.86 84.41 L26.85 85.24 L28.06 85.23 L29.32 85.15 L30.66 85.01 L32.07 84.87 L33.50 84.76 L34.85 84.73 L36.10 84.78 L37.22 84.92 L38.25 85.10 L39.28 85.28 L40.35 85.42 L41.50 85.51 L42.71 85.55 L43.92 85.59 L45.08 85.66 L46.17 85.79 L47.21 85.98 L48.26 86.21 L49.39 86.45 L50.63 86.52 L51.99 86.52 L53.42 86.42 L54.85 86.25 L56.21 86.04 L57.48 85.85 L58.68 85.70 L59.87 85.61 L61.11 85.56 L62.40 85.51 L63.74 85.44 L65.05 85.30 L66.29 85.12 L67.40 84.90 L68.41 84.69 L69.38 84.54 L70.37 84.48 L71.44 84.52 L72.62 84.62 L73.66 83.96 L74.72 83.28 L75.73 82.54 L76.69 81.74 L77.61 80.90 L78.56 80.06 L78.39 78.69 L78.33 77.36 L78.35 76.09 L78.41 74.84 L78.41 73.56 L77.89 72.58 L77.26 71.52 L76.56 70.36 L75.85 69.15 L75.18 67.93 L74.56 66.74 L73.98 65.62 L73.38 64.56 L72.71 63.54 L71.93 62.52 L71.09 61.47 L70.25 60.37 L69.48 59.23 L68.82 58.07 L68.29 56.95 L67.82 55.90 L67.35 54.94 L66.84 54.07 L66.25 53.23 L65.63 52.40 L65.03 51.51 L64.49 50.56 L64.03 49.54 L63.63 48.48 L63.20 47.42 L62.69 46.40 L62.05 45.42 L61.30 44.48 L60.49 43.54 L59.70 42.57 L58.96 41.51 L58.92 40.19 L58.93 38.80 L58.92 37.37 L58.86 35.96 L58.73 34.61 L58.56 33.34 L58.43 32.14 L58.40 30.97 L58.48 29.80 L58.67 28.59 L58.91 27.34 L59.11 26.05 L59.23 24.77 L59.26 23.53 L58.04 23.58 L56.82 23.72 L55.65 23.92 L54.54 24.13 L53.45 24.31 L52.32 24.43 L51.10 24.46 L49.76 24.42 L48.33 24.35 L46.88 24.29 L45.49 24.27 L44.19 24.29 L43.00 24.34 L41.86 24.39 L41.01 24.21Z" fill="#FFFCF4" /><path d="M32.34 56.62 L33.42 56.31 L34.48 56.08 L35.57 55.92 L36.76 55.77 L38.08 55.60 L39.49 55.36 L40.94 55.03 L42.42 55.34 L43.82 55.61 L45.13 55.87 L46.39 56.17 L47.66 56.51 L48.97 56.89 L50.35 57.28 L51.74 57.63 L53.09 57.92 L54.34 58.14 L55.47 58.30 L56.52 58.46 L57.56 58.65 L58.66 58.92 L59.83 58.57 L61.10 58.30 L62.43 58.06 L63.75 57.82 L65.01 57.53 L66.23 57.20 L67.43 56.83 L67.99 57.88 L68.65 58.97 L69.42 60.12 L70.24 61.33 L71.05 62.59 L71.79 63.84 L72.40 65.04 L72.92 66.15 L73.38 67.17 L73.85 68.12 L74.38 69.04 L74.97 69.98 L75.57 70.96 L76.13 72.00 L76.60 73.07 L76.52 74.38 L76.39 75.65 L76.29 76.86 L76.29 78.01 L76.42 79.14 L75.54 79.68 L74.71 80.29 L73.86 80.98 L72.94 81.76 L71.96 82.61 L70.73 82.83 L69.54 83.03 L68.42 83.18 L67.37 83.26 L66.34 83.31 L65.26 83.36 L64.07 83.45 L62.76 83.59 L61.35 83.79 L59.92 84.00 L58.52 84.18 L57.21 84.29 L55.97 84.31 L54.76 84.24 L53.52 84.12 L52.22 84.00 L50.86 83.91 L49.50 83.88 L48.20 83.80 L47.00 83.76 L45.93 83.71 L44.93 83.63 L43.95 83.49 L42.90 83.31 L41.76 83.13 L40.53 82.98 L39.27 82.91 L38.03 82.92 L36.84 83.02 L35.71 83.16 L34.58 83.30 L33.38 83.39 L32.07 83.40 L30.66 83.36 L29.19 83.28 L27.73 83.20 L26.58 82.52 L25.54 81.89 L24.59 81.29 L23.67 80.70 L22.73 80.05 L22.83 78.73 L22.89 77.32 L22.95 75.84 L23.07 74.33 L23.29 72.84 L24.10 71.65 L24.94 70.52 L25.75 69.47 L26.46 68.44 L27.05 67.41 L27.54 66.34 L28.01 65.22 L28.51 64.07 L29.06 62.93 L29.67 61.84 L30.28 60.83 L30.84 59.90 L31.31 59.03 L31.70 58.18 L32.34 56.62Z" fill="#2FB7A6" /><path d="M65.47 62.12 L66.11 63.10 L66.87 64.11 L67.74 65.12 L68.65 66.08 L69.54 66.98 L70.34 67.83 L71.04 68.65 L71.67 69.48 L72.28 70.39 L72.93 71.38 L73.65 72.46 L74.39 73.61 L74.35 74.97 L74.22 76.30 L73.98 77.58 L73.65 78.80 L73.30 79.99 L71.85 80.16 L70.50 80.37 L69.26 80.63 L68.10 80.94 L66.95 81.27 L65.76 81.57 L66.35 80.43 L66.92 79.19 L67.51 77.87 L68.17 76.50 L68.93 75.13 L68.88 73.81 L68.84 72.55 L68.73 71.35 L68.50 70.18 L68.16 69.00 L67.74 67.78 L67.32 66.50 L66.96 65.19 L66.66 63.87 L66.39 62.59 L65.47 62.12Z" fill="#1F8F86" /><path d="M32.28 56.61 L33.74 56.44 L35.19 56.26 L36.56 56.03 L37.81 55.74" fill="none" stroke="#27222C" stroke-width="2.06" stroke-linecap="round" stroke-linejoin="round" /><path d="M36.56 56.03 L37.81 55.74 L38.98 55.39 L40.11 55.01 L41.27 54.65" fill="none" stroke="#27222C" stroke-width="1.97" stroke-linecap="round" stroke-linejoin="round" /><path d="M40.11 55.01 L41.27 54.65 L42.56 55.05 L43.89 55.50 L45.22 55.98" fill="none" stroke="#27222C" stroke-width="1.92" stroke-linecap="round" stroke-linejoin="round" /><path d="M43.89 55.50 L45.22 55.98 L46.48 56.45 L47.65 56.87 L48.72 57.21" fill="none" stroke="#27222C" stroke-width="1.93" stroke-linecap="round" stroke-linejoin="round" /><path d="M47.65 56.87 L48.72 57.21 L49.76 57.45 L50.84 57.63 L52.02 57.78" fill="none" stroke="#27222C" stroke-width="1.98" stroke-linecap="round" stroke-linejoin="round" /><path d="M50.84 57.63 L52.02 57.78 L53.31 57.96 L54.70 58.20 L56.12 58.51" fill="none" stroke="#27222C" stroke-width="2.08" stroke-linecap="round" stroke-linejoin="round" /><path d="M54.70 58.20 L56.12 58.51 L57.50 58.88 L58.83 59.27 L60.07 58.92" fill="none" stroke="#27222C" stroke-width="2.22" stroke-linecap="round" stroke-linejoin="round" /><path d="M58.83 59.27 L60.07 58.92 L61.32 58.53 L62.62 58.10 L64.01 57.64" fill="none" stroke="#27222C" stroke-width="2.37" stroke-linecap="round" stroke-linejoin="round" /><path d="M62.62 58.10 L64.01 57.64 L65.48 57.20 L66.95 56.82 L68.37 56.52" fill="none" stroke="#27222C" stroke-width="2.53" stroke-linecap="round" stroke-linejoin="round" /><path d="M66.95 56.82 L68.37 56.52" fill="none" stroke="#27222C" stroke-width="2.67" stroke-linecap="round" stroke-linejoin="round" /><path d="M41.01 24.21 L41.02 25.22 L40.99 26.25 L40.88 27.35 L40.72 28.53" fill="none" stroke="#27222C" stroke-width="3.75" stroke-linecap="round" stroke-linejoin="round" /><path d="M40.88 27.35 L40.72 28.53 L40.53 29.76 L40.40 31.01 L40.38 32.25" fill="none" stroke="#27222C" stroke-width="3.91" stroke-linecap="round" stroke-linejoin="round" /><path d="M40.40 31.01 L40.38 32.25 L40.49 33.45 L40.68 34.60 L40.90 35.72" fill="none" stroke="#27222C" stroke-width="4.14" stroke-linecap="round" stroke-linejoin="round" /><path d="M40.68 34.60 L40.90 35.72 L41.07 36.87 L41.16 38.07 L41.17 39.36" fill="none" stroke="#27222C" stroke-width="4.42" stroke-linecap="round" stroke-linejoin="round" /><path d="M41.16 38.07 L41.17 39.36 L41.15 40.72 L40.56 41.96 L40.02 43.20" fill="none" stroke="#27222C" stroke-width="4.73" stroke-linecap="round" stroke-linejoin="round" /><path d="M40.56 41.96 L40.02 43.20 L39.53 44.40 L39.05 45.53 L38.51 46.58" fill="none" stroke="#27222C" stroke-width="5.01" stroke-linecap="round" stroke-linejoin="round" /><path d="M39.05 45.53 L38.51 46.58 L37.85 47.57 L37.08 48.54 L36.23 49.53" fill="none" stroke="#27222C" stroke-width="5.26" stroke-linecap="round" stroke-linejoin="round" /><path d="M37.08 48.54 L36.23 49.53 L35.38 50.57 L34.60 51.65 L33.92 52.74" fill="none" stroke="#27222C" stroke-width="5.43" stroke-linecap="round" stroke-linejoin="round" /><path d="M34.60 51.65 L33.92 52.74 L33.32 53.82 L32.75 54.83 L32.16 55.76" fill="none" stroke="#27222C" stroke-width="5.51" stroke-linecap="round" stroke-linejoin="round" /><path d="M32.75 54.83 L32.16 55.76 L31.51 56.62 L30.82 57.44 L30.13 58.27" fill="none" stroke="#27222C" stroke-width="5.50" stroke-linecap="round" stroke-linejoin="round" /><path d="M30.82 57.44 L30.13 58.27 L29.50 59.15 L28.98 60.12 L28.57 61.17" fill="none" stroke="#27222C" stroke-width="5.39" stroke-linecap="round" stroke-linejoin="round" /><path d="M28.98 60.12 L28.57 61.17 L28.21 62.27 L27.82 63.39 L27.35 64.47" fill="none" stroke="#27222C" stroke-width="5.19" stroke-linecap="round" stroke-linejoin="round" /><path d="M27.82 63.39 L27.35 64.47 L26.77 65.52 L26.10 66.52 L25.39 67.51" fill="none" stroke="#27222C" stroke-width="4.93" stroke-linecap="round" stroke-linejoin="round" /><path d="M26.10 66.52 L25.39 67.51 L24.72 68.53 L24.10 69.60 L23.52 70.76" fill="none" stroke="#27222C" stroke-width="4.63" stroke-linecap="round" stroke-linejoin="round" /><path d="M24.10 69.60 L23.52 70.76 L22.94 71.97 L22.30 73.22 L21.97 74.80" fill="none" stroke="#27222C" stroke-width="4.33" stroke-linecap="round" stroke-linejoin="round" /><path d="M22.30 73.22 L21.97 74.80 L21.56 76.32 L21.12 77.75 L20.72 79.11" fill="none" stroke="#27222C" stroke-width="4.06" stroke-linecap="round" stroke-linejoin="round" /><path d="M21.12 77.75 L20.72 79.11 L20.42 80.41 L21.45 81.14 L22.57 81.89" fill="none" stroke="#27222C" stroke-width="3.85" stroke-linecap="round" stroke-linejoin="round" /><path d="M21.45 81.14 L22.57 81.89 L23.71 82.70 L24.82 83.55 L25.86 84.41" fill="none" stroke="#27222C" stroke-width="3.72" stroke-linecap="round" stroke-linejoin="round" /><path d="M24.82 83.55 L25.86 84.41 L26.85 85.24 L28.06 85.23 L29.32 85.15" fill="none" stroke="#27222C" stroke-width="3.68" stroke-linecap="round" stroke-linejoin="round" /><path d="M28.06 85.23 L29.32 85.15 L30.66 85.01 L32.07 84.87 L33.50 84.76" fill="none" stroke="#27222C" stroke-width="3.74" stroke-linecap="round" stroke-linejoin="round" /><path d="M32.07 84.87 L33.50 84.76 L34.85 84.73 L36.10 84.78 L37.22 84.92" fill="none" stroke="#27222C" stroke-width="3.90" stroke-linecap="round" stroke-linejoin="round" /><path d="M36.10 84.78 L37.22 84.92 L38.25 85.10 L39.28 85.28 L40.35 85.42" fill="none" stroke="#27222C" stroke-width="4.13" stroke-linecap="round" stroke-linejoin="round" /><path d="M39.28 85.28 L40.35 85.42 L41.50 85.51 L42.71 85.55 L43.92 85.59" fill="none" stroke="#27222C" stroke-width="4.41" stroke-linecap="round" stroke-linejoin="round" /><path d="M42.71 85.55 L43.92 85.59 L45.08 85.66 L46.17 85.79 L47.21 85.98" fill="none" stroke="#27222C" stroke-width="4.71" stroke-linecap="round" stroke-linejoin="round" /><path d="M46.17 85.79 L47.21 85.98 L48.26 86.21 L49.39 86.45 L50.63 86.52" fill="none" stroke="#27222C" stroke-width="5.00" stroke-linecap="round" stroke-linejoin="round" /><path d="M49.39 86.45 L50.63 86.52 L51.99 86.52 L53.42 86.42 L54.85 86.25" fill="none" stroke="#27222C" stroke-width="5.25" stroke-linecap="round" stroke-linejoin="round" /><path d="M53.42 86.42 L54.85 86.25 L56.21 86.04 L57.48 85.85 L58.68 85.70" fill="none" stroke="#27222C" stroke-width="5.43" stroke-linecap="round" stroke-linejoin="round" /><path d="M57.48 85.85 L58.68 85.70 L59.87 85.61 L61.11 85.56 L62.40 85.51" fill="none" stroke="#27222C" stroke-width="5.51" stroke-linecap="round" stroke-linejoin="round" /><path d="M61.11 85.56 L62.40 85.51 L63.74 85.44 L65.05 85.30 L66.29 85.12" fill="none" stroke="#27222C" stroke-width="5.50" stroke-linecap="round" stroke-linejoin="round" /><path d="M65.05 85.30 L66.29 85.12 L67.40 84.90 L68.41 84.69 L69.38 84.54" fill="none" stroke="#27222C" stroke-width="5.39" stroke-linecap="round" stroke-linejoin="round" /><path d="M68.41 84.69 L69.38 84.54 L70.37 84.48 L71.44 84.52 L72.62 84.62" fill="none" stroke="#27222C" stroke-width="5.20" stroke-linecap="round" stroke-linejoin="round" /><path d="M71.44 84.52 L72.62 84.62 L73.66 83.96 L74.72 83.28 L75.73 82.54" fill="none" stroke="#27222C" stroke-width="4.94" stroke-linecap="round" stroke-linejoin="round" /><path d="M74.72 83.28 L75.73 82.54 L76.69 81.74 L77.61 80.90 L78.56 80.06" fill="none" stroke="#27222C" stroke-width="4.64" stroke-linecap="round" stroke-linejoin="round" /><path d="M77.61 80.90 L78.56 80.06 L78.39 78.69 L78.33 77.36 L78.35 76.09" fill="none" stroke="#27222C" stroke-width="4.34" stroke-linecap="round" stroke-linejoin="round" /><path d="M78.33 77.36 L78.35 76.09 L78.41 74.84 L78.41 73.56 L77.89 72.58" fill="none" stroke="#27222C" stroke-width="4.07" stroke-linecap="round" stroke-linejoin="round" /><path d="M78.41 73.56 L77.89 72.58 L77.26 71.52 L76.56 70.36 L75.85 69.15" fill="none" stroke="#27222C" stroke-width="3.86" stroke-linecap="round" stroke-linejoin="round" /><path d="M76.56 70.36 L75.85 69.15 L75.18 67.93 L74.56 66.74 L73.98 65.62" fill="none" stroke="#27222C" stroke-width="3.72" stroke-linecap="round" stroke-linejoin="round" /><path d="M74.56 66.74 L73.98 65.62 L73.38 64.56 L72.71 63.54 L71.93 62.52" fill="none" stroke="#27222C" stroke-width="3.68" stroke-linecap="round" stroke-linejoin="round" /><path d="M72.71 63.54 L71.93 62.52 L71.09 61.47 L70.25 60.37 L69.48 59.23" fill="none" stroke="#27222C" stroke-width="3.74" stroke-linecap="round" stroke-linejoin="round" /><path d="M70.25 60.37 L69.48 59.23 L68.82 58.07 L68.29 56.95 L67.82 55.90" fill="none" stroke="#27222C" stroke-width="3.89" stroke-linecap="round" stroke-linejoin="round" /><path d="M68.29 56.95 L67.82 55.90 L67.35 54.94 L66.84 54.07 L66.25 53.23" fill="none" stroke="#27222C" stroke-width="4.12" stroke-linecap="round" stroke-linejoin="round" /><path d="M66.84 54.07 L66.25 53.23 L65.63 52.40 L65.03 51.51 L64.49 50.56" fill="none" stroke="#27222C" stroke-width="4.40" stroke-linecap="round" stroke-linejoin="round" /><path d="M65.03 51.51 L64.49 50.56 L64.03 49.54 L63.63 48.48 L63.20 47.42" fill="none" stroke="#27222C" stroke-width="4.70" stroke-linecap="round" stroke-linejoin="round" /><path d="M63.63 48.48 L63.20 47.42 L62.69 46.40 L62.05 45.42 L61.30 44.48" fill="none" stroke="#27222C" stroke-width="4.99" stroke-linecap="round" stroke-linejoin="round" /><path d="M62.05 45.42 L61.30 44.48 L60.49 43.54 L59.70 42.57 L58.96 41.51" fill="none" stroke="#27222C" stroke-width="5.24" stroke-linecap="round" stroke-linejoin="round" /><path d="M59.70 42.57 L58.96 41.51 L58.92 40.19 L58.93 38.80 L58.92 37.37" fill="none" stroke="#27222C" stroke-width="5.42" stroke-linecap="round" stroke-linejoin="round" /><path d="M58.93 38.80 L58.92 37.37 L58.86 35.96 L58.73 34.61 L58.56 33.34" fill="none" stroke="#27222C" stroke-width="5.51" stroke-linecap="round" stroke-linejoin="round" /><path d="M58.73 34.61 L58.56 33.34 L58.43 32.14 L58.40 30.97 L58.48 29.80" fill="none" stroke="#27222C" stroke-width="5.50" stroke-linecap="round" stroke-linejoin="round" /><path d="M58.40 30.97 L58.48 29.80 L58.67 28.59 L58.91 27.34 L59.11 26.05" fill="none" stroke="#27222C" stroke-width="5.40" stroke-linecap="round" stroke-linejoin="round" /><path d="M58.91 27.34 L59.11 26.05 L59.23 24.77 L59.26 23.53" fill="none" stroke="#27222C" stroke-width="5.21" stroke-linecap="round" stroke-linejoin="round" /><path d="M36.89 22.77 L37.98 22.64 L39.12 22.47 L40.33 22.31 L41.57 22.19" fill="none" stroke="#27222C" stroke-width="7.03" stroke-linecap="round" stroke-linejoin="round" /><path d="M40.33 22.31 L41.57 22.19 L42.79 22.14 L43.94 22.16 L45.01 22.23" fill="none" stroke="#27222C" stroke-width="7.17" stroke-linecap="round" stroke-linejoin="round" /><path d="M43.94 22.16 L45.01 22.23 L46.02 22.29 L47.05 22.30 L48.16 22.22" fill="none" stroke="#27222C" stroke-width="7.19" stroke-linecap="round" stroke-linejoin="round" /><path d="M47.05 22.30 L48.16 22.22 L49.39 22.06 L50.74 22.10 L52.15 22.11" fill="none" stroke="#27222C" stroke-width="7.08" stroke-linecap="round" stroke-linejoin="round" /><path d="M50.74 22.10 L52.15 22.11 L53.55 22.14 L54.90 22.21 L56.16 22.33" fill="none" stroke="#27222C" stroke-width="6.85" stroke-linecap="round" stroke-linejoin="round" /><path d="M54.90 22.21 L56.16 22.33 L57.39 22.49 L58.63 22.63 L59.92 22.73" fill="none" stroke="#27222C" stroke-width="6.53" stroke-linecap="round" stroke-linejoin="round" /><path d="M58.63 22.63 L59.92 22.73 L61.29 22.77 L62.69 22.75 L64.06 22.70" fill="none" stroke="#27222C" stroke-width="6.15" stroke-linecap="round" stroke-linejoin="round" /><path d="M62.69 22.75 L64.06 22.70" fill="none" stroke="#27222C" stroke-width="5.76" stroke-linecap="round" stroke-linejoin="round" /><path d="M28.77 72.04 L29.35 70.94 L29.99 69.80 L30.69 68.68 L31.38 67.59" fill="none" stroke="#FFFFFF" stroke-width="2.66" stroke-linecap="round" stroke-linejoin="round" /><path d="M30.69 68.68 L31.38 67.59 L32.01 66.55 L32.56 65.57 L33.05 64.59" fill="none" stroke="#FFFFFF" stroke-width="2.49" stroke-linecap="round" stroke-linejoin="round" /><path d="M32.56 65.57 L33.05 64.59 L33.53 63.58" fill="none" stroke="#FFFFFF" stroke-width="2.36" stroke-linecap="round" stroke-linejoin="round" /><g transform="translate(50 81) scale(1.000) translate(-50 -81)"><path d="M52.54 81.21 L52.17 79.97 L51.73 78.67 L51.28 77.31 L50.88 75.95" fill="none" stroke="#27222C" stroke-width="3.71" stroke-linecap="round" stroke-linejoin="round" /><path d="M51.28 77.31 L50.88 75.95 L50.54 74.63 L50.23 73.40 L50.03 72.22" fill="none" stroke="#27222C" stroke-width="3.66" stroke-linecap="round" stroke-linejoin="round" /><path d="M50.23 73.40 L50.03 72.22 L49.75 71.12 L49.38 70.05 L48.96 68.98" fill="none" stroke="#27222C" stroke-width="3.54" stroke-linecap="round" stroke-linejoin="round" /><path d="M49.38 70.05 L48.96 68.98 L48.54 67.86 L48.21 66.49 L48.00 65.09" fill="none" stroke="#27222C" stroke-width="3.37" stroke-linecap="round" stroke-linejoin="round" /><path d="M48.21 66.49 L48.00 65.09 L47.90 63.68 L47.86 62.30 L47.82 60.98" fill="none" stroke="#27222C" stroke-width="3.18" stroke-linecap="round" stroke-linejoin="round" /><path d="M47.86 62.30 L47.82 60.98" fill="none" stroke="#27222C" stroke-width="2.97" stroke-linecap="round" stroke-linejoin="round" /><path d="M50.27 74.04 L48.96 73.46 L47.72 72.85 L46.52 72.25 L45.33 71.69" fill="none" stroke="#27222C" stroke-width="2.94" stroke-linecap="round" stroke-linejoin="round" /><path d="M46.52 72.25 L45.33 71.69 L44.07 71.18 L42.79 70.89 L41.45 70.61" fill="none" stroke="#27222C" stroke-width="2.76" stroke-linecap="round" stroke-linejoin="round" /><path d="M42.79 70.89 L41.45 70.61 L40.10 70.29 L38.83 69.91 L37.67 69.42" fill="none" stroke="#27222C" stroke-width="2.61" stroke-linecap="round" stroke-linejoin="round" /><path d="M38.83 69.91 L37.67 69.42 L36.63 68.86 L35.67 68.25" fill="none" stroke="#27222C" stroke-width="2.51" stroke-linecap="round" stroke-linejoin="round" /><path d="M49.51 70.21 L50.77 69.84 L51.99 69.49 L53.13 69.21 L54.22 69.00" fill="none" stroke="#27222C" stroke-width="2.53" stroke-linecap="round" stroke-linejoin="round" /><path d="M53.13 69.21 L54.22 69.00 L55.28 68.85 L56.40 68.73 L57.38 68.00" fill="none" stroke="#27222C" stroke-width="2.63" stroke-linecap="round" stroke-linejoin="round" /><path d="M56.40 68.73 L57.38 68.00 L58.49 67.23 L59.68 66.42 L60.90 65.58" fill="none" stroke="#27222C" stroke-width="2.79" stroke-linecap="round" stroke-linejoin="round" /><path d="M59.68 66.42 L60.90 65.58 L62.07 64.76 L63.16 64.00 L64.17 63.32" fill="none" stroke="#27222C" stroke-width="2.98" stroke-linecap="round" stroke-linejoin="round" /><path d="M63.16 64.00 L64.17 63.32 L65.15 62.72" fill="none" stroke="#27222C" stroke-width="3.18" stroke-linecap="round" stroke-linejoin="round" /><path d="M57.84 68.22 L58.71 69.00 L59.55 69.86 L60.43 70.79 L61.40 71.73" fill="none" stroke="#27222C" stroke-width="3.41" stroke-linecap="round" stroke-linejoin="round" /><path d="M60.43 70.79 L61.40 71.73 L62.50 72.65 L63.70 73.50" fill="none" stroke="#27222C" stroke-width="3.56" stroke-linecap="round" stroke-linejoin="round" /><path d="M39.11 67.22 L38.68 68.74 L37.70 70.11 L36.37 71.12 L34.92 71.61 L33.60 71.49 L32.58 70.76 L31.99 69.53 L31.88 67.99 L32.26 66.42 L33.09 65.08 L34.29 64.18 L35.73 63.86 L37.23 64.16 L38.56 65.00 L39.48 66.22 L39.11 67.22Z" fill="#FFAD33" /><path d="M39.11 67.22 L38.68 68.74 L37.70 70.11 L36.37 71.12 L34.92 71.61" fill="none" stroke="#27222C" stroke-width="1.93" stroke-linecap="round" stroke-linejoin="round" /><path d="M36.37 71.12 L34.92 71.61 L33.60 71.49 L32.58 70.76 L31.99 69.53" fill="none" stroke="#27222C" stroke-width="1.83" stroke-linecap="round" stroke-linejoin="round" /><path d="M32.58 70.76 L31.99 69.53 L31.88 67.99 L32.26 66.42 L33.09 65.08" fill="none" stroke="#27222C" stroke-width="1.77" stroke-linecap="round" stroke-linejoin="round" /><path d="M32.26 66.42 L33.09 65.08 L34.29 64.18 L35.73 63.86 L37.23 64.16" fill="none" stroke="#27222C" stroke-width="1.76" stroke-linecap="round" stroke-linejoin="round" /><path d="M35.73 63.86 L37.23 64.16 L38.56 65.00 L39.48 66.22 L39.11 67.22" fill="none" stroke="#27222C" stroke-width="1.80" stroke-linecap="round" stroke-linejoin="round" /><path d="M39.48 66.22 L39.11 67.22" fill="none" stroke="#27222C" stroke-width="1.87" stroke-linecap="round" stroke-linejoin="round" /><path d="M69.96 63.03 L69.61 64.57 L68.66 65.85 L67.20 66.69 L65.40 66.96 L63.54 66.61 L61.92 65.67 L60.83 64.24 L60.48 62.50 L60.92 60.71 L62.07 59.12 L63.70 57.99 L65.55 57.53 L67.31 57.81 L68.74 58.80 L69.69 60.34 L69.96 63.03Z" fill="#FFAD33" /><path d="M69.96 63.03 L69.61 64.57 L68.66 65.85 L67.20 66.69 L65.40 66.96" fill="none" stroke="#27222C" stroke-width="1.77" stroke-linecap="round" stroke-linejoin="round" /><path d="M67.20 66.69 L65.40 66.96 L63.54 66.61 L61.92 65.67 L60.83 64.24" fill="none" stroke="#27222C" stroke-width="1.77" stroke-linecap="round" stroke-linejoin="round" /><path d="M61.92 65.67 L60.83 64.24 L60.48 62.50 L60.92 60.71 L62.07 59.12" fill="none" stroke="#27222C" stroke-width="1.81" stroke-linecap="round" stroke-linejoin="round" /><path d="M60.92 60.71 L62.07 59.12 L63.70 57.99 L65.55 57.53 L67.31 57.81" fill="none" stroke="#27222C" stroke-width="1.90" stroke-linecap="round" stroke-linejoin="round" /><path d="M65.55 57.53 L67.31 57.81 L68.74 58.80 L69.69 60.34 L69.96 63.03" fill="none" stroke="#27222C" stroke-width="2.02" stroke-linecap="round" stroke-linejoin="round" /><path d="M69.69 60.34 L69.96 63.03" fill="none" stroke="#27222C" stroke-width="2.16" stroke-linecap="round" stroke-linejoin="round" /><path d="M50.93 59.64 L50.56 60.88 L49.73 62.02 L48.61 62.88 L47.41 63.32 L46.33 63.27 L45.53 62.71 L45.09 61.73 L45.05 60.49 L45.39 59.21 L46.08 58.10 L47.06 57.37 L48.23 57.11 L49.45 57.37 L50.55 58.07 L51.32 59.07 L50.93 59.64Z" fill="#FFAD33" /><path d="M50.93 59.64 L50.56 60.88 L49.73 62.02 L48.61 62.88 L47.41 63.32" fill="none" stroke="#27222C" stroke-width="2.16" stroke-linecap="round" stroke-linejoin="round" /><path d="M48.61 62.88 L47.41 63.32 L46.33 63.27 L45.53 62.71 L45.09 61.73" fill="none" stroke="#27222C" stroke-width="2.31" stroke-linecap="round" stroke-linejoin="round" /><path d="M45.53 62.71 L45.09 61.73 L45.05 60.49 L45.39 59.21 L46.08 58.10" fill="none" stroke="#27222C" stroke-width="2.44" stroke-linecap="round" stroke-linejoin="round" /><path d="M45.39 59.21 L46.08 58.10 L47.06 57.37 L48.23 57.11 L49.45 57.37" fill="none" stroke="#27222C" stroke-width="2.55" stroke-linecap="round" stroke-linejoin="round" /><path d="M48.23 57.11 L49.45 57.37 L50.55 58.07 L51.32 59.07 L50.93 59.64" fill="none" stroke="#27222C" stroke-width="2.62" stroke-linecap="round" stroke-linejoin="round" /><path d="M51.32 59.07 L50.93 59.64" fill="none" stroke="#27222C" stroke-width="2.64" stroke-linecap="round" stroke-linejoin="round" /><path d="M67.60 74.25 L67.34 75.17 L66.80 75.93 L66.03 76.43 L65.09 76.63 L64.08 76.51 L63.13 76.09 L62.41 75.41 L62.05 74.55 L62.15 73.60 L62.72 72.71 L63.65 72.01 L64.77 71.62 L65.86 71.61 L66.75 72.00 L67.30 72.73 L67.60 74.25Z" fill="#FFAD33" /><path d="M67.60 74.25 L67.34 75.17 L66.80 75.93 L66.03 76.43 L65.09 76.63" fill="none" stroke="#27222C" stroke-width="1.97" stroke-linecap="round" stroke-linejoin="round" /><path d="M66.03 76.43 L65.09 76.63 L64.08 76.51 L63.13 76.09 L62.41 75.41" fill="none" stroke="#27222C" stroke-width="1.86" stroke-linecap="round" stroke-linejoin="round" /><path d="M63.13 76.09 L62.41 75.41 L62.05 74.55 L62.15 73.60 L62.72 72.71" fill="none" stroke="#27222C" stroke-width="1.79" stroke-linecap="round" stroke-linejoin="round" /><path d="M62.15 73.60 L62.72 72.71 L63.65 72.01 L64.77 71.62 L65.86 71.61" fill="none" stroke="#27222C" stroke-width="1.76" stroke-linecap="round" stroke-linejoin="round" /><path d="M64.77 71.62 L65.86 71.61 L66.75 72.00 L67.30 72.73 L67.60 74.25" fill="none" stroke="#27222C" stroke-width="1.78" stroke-linecap="round" stroke-linejoin="round" /><path d="M67.30 72.73 L67.60 74.25" fill="none" stroke="#27222C" stroke-width="1.84" stroke-linecap="round" stroke-linejoin="round" /><path d="M54.04 80.62 L53.49 81.96 L52.23 82.89 L50.75 83.08 L49.62 82.49 L49.30 81.38 L49.92 80.21 L51.26 79.44 L52.82 79.40 L54.03 80.10 L54.04 80.62Z" fill="#27222C" /><path d="M54.04 80.62 L53.49 81.96 L52.23 82.89 L50.75 83.08 L49.62 82.49" fill="none" stroke="#27222C" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" /><path d="M50.75 83.08 L49.62 82.49 L49.30 81.38 L49.92 80.21 L51.26 79.44" fill="none" stroke="#27222C" stroke-width="1.72" stroke-linecap="round" stroke-linejoin="round" /><path d="M49.92 80.21 L51.26 79.44 L52.82 79.40 L54.03 80.10 L54.04 80.62" fill="none" stroke="#27222C" stroke-width="1.78" stroke-linecap="round" stroke-linejoin="round" /><path d="M54.03 80.10 L54.04 80.62" fill="none" stroke="#27222C" stroke-width="1.80" stroke-linecap="round" stroke-linejoin="round" /></g></g><path d="M59.13 15.51 L58.98 17.25 L58.18 18.71 L56.84 19.70 L55.17 20.12 L53.43 19.94 L51.84 19.20 L50.59 18.02 L49.78 16.53 L49.47 14.88 L49.64 13.25 L50.27 11.80 L51.30 10.67 L52.67 9.99 L54.24 9.85 L55.84 10.30 L57.23 11.31 L58.22 12.78 L59.13 15.51Z" fill="#FFD27A" /><path d="M59.13 15.51 L58.98 17.25 L58.18 18.71 L56.84 19.70 L55.17 20.12" fill="none" stroke="#27222C" stroke-width="2.64" stroke-linecap="round" stroke-linejoin="round" /><path d="M56.84 19.70 L55.17 20.12 L53.43 19.94 L51.84 19.20 L50.59 18.02" fill="none" stroke="#27222C" stroke-width="2.47" stroke-linecap="round" stroke-linejoin="round" /><path d="M51.84 19.20 L50.59 18.02 L49.78 16.53 L49.47 14.88 L49.64 13.25" fill="none" stroke="#27222C" stroke-width="2.32" stroke-linecap="round" stroke-linejoin="round" /><path d="M49.47 14.88 L49.64 13.25 L50.27 11.80 L51.30 10.67 L52.67 9.99" fill="none" stroke="#27222C" stroke-width="2.22" stroke-linecap="round" stroke-linejoin="round" /><path d="M51.30 10.67 L52.67 9.99 L54.24 9.85 L55.84 10.30 L57.23 11.31" fill="none" stroke="#27222C" stroke-width="2.17" stroke-linecap="round" stroke-linejoin="round" /><path d="M55.84 10.30 L57.23 11.31 L58.22 12.78 L59.13 15.51" fill="none" stroke="#27222C" stroke-width="2.17" stroke-linecap="round" stroke-linejoin="round" /><path d="M54.16 13.63 L53.77 14.41 L52.81 14.61 L51.85 14.07 L51.43 13.03 L51.77 12.03 L52.65 11.61 L53.49 11.99 L54.16 13.63Z" fill="#FFFFFF" /></g></svg>
 diff --git a/src/renderer/src/features/conversation/front-page-reads.ts b/src/renderer/src/features/conversation/front-page-reads.ts
 new file mode 100644
-index 00000000..5198d3de
+index 0000000000000000000000000000000000000000..5198d3de663dfe4776d26cd4c495bc9df29d24cc
 --- /dev/null
 +++ b/src/renderer/src/features/conversation/front-page-reads.ts
 @@ -0,0 +1,29 @@
@@ -1946,18 +2589,19 @@ index 00000000..5198d3de
 +}
 diff --git a/src/renderer/src/features/conversation/front-page-review.svg b/src/renderer/src/features/conversation/front-page-review.svg
 new file mode 100644
-index 00000000..ae58f471
+index 0000000000000000000000000000000000000000..ae58f47175835b86d194386cda7410c27aa3cd6d
 --- /dev/null
 +++ b/src/renderer/src/features/conversation/front-page-review.svg
 @@ -0,0 +1 @@
 +<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" stroke-linecap="round" stroke-linejoin="round"><g id="ink3"><g stroke-linecap="round" stroke-linejoin="round"><g transform="translate(2 2) scale(.96)"><path d="M23 51 Q10 44 17 29 C23 16 53 11 62 26 Q75 50 39 55 L22 64Z" fill="#fffaf0" stroke="#28222b" stroke-width="4" /><path d="M27 36l7 6 13-15" fill="none" stroke="#df530d" stroke-width="5.5" /><path d="M69 74 C49 80 32 71 38 53 C42 39 72 33 82 48 Q91 61 78 71 L82 82Z" fill="#ff7828" stroke="#28222b" stroke-width="4" /><path d="M54 52L68 65M67 51L55 66" fill="none" stroke="#28222b" stroke-width="5" /><path d="M73 46q5 2 6 7" fill="none" stroke="#fffaf0" stroke-width="2" /><path d="M70 31l6-8M76 35l8-3M31 72l-5 5" fill="none" stroke="#e55d12" stroke-width="3" /></g></g></g></svg>
 diff --git a/src/renderer/src/features/conversation/front-page-source.ts b/src/renderer/src/features/conversation/front-page-source.ts
 new file mode 100644
-index 00000000..bdec6a8a
+index 0000000000000000000000000000000000000000..07889384a416fa9f6a85ae875735c1d62fa0e520
 --- /dev/null
 +++ b/src/renderer/src/features/conversation/front-page-source.ts
-@@ -0,0 +1,214 @@
+@@ -0,0 +1,238 @@
 +import { type ChannelPage, type ConversationSnapshot, isAgentAnswer } from "@openbot/contracts/ipc";
++import { shownTurnProgress } from "@openbot/team-client/turn-progress";
 +import { currentText } from "@openbot/ui/text";
 +import { createSignal, onSettled } from "solid-js";
 +import { useTurns } from "../../turns";
@@ -1971,18 +2615,21 @@ index 00000000..bdec6a8a
 +import { conversationPort } from "./conversation-port";
 +import { type FrontPageBrief, frontPageBrief, openTurn } from "./front-page-brief";
 +import { pacedRead } from "./front-page-reads";
++import { createLiveText, withLiveText } from "./live-text";
 +
 +export interface FrontPageLine extends FrontPageBrief {
 +  author: string;
 +  ownerId: string;
 +}
 +
++const stepText = (text?: string | null) => (text?.trim() ? currentText().sourceText(text.trim()) : undefined);
++
 +export function createFrontPageSource(account: () => string) {
 +  const { activeServer } = useServers();
 +  const scope = useServerScope();
 +  const { agentList } = useAgents();
 +  const { canChat } = useAgentThreads();
-+  const { activeTurns, approvals, pendingPrompts } = useTurns();
++  const { activeTurns, approvals, pendingPrompts, turnProgress } = useTurns();
 +  const tasks = useAgentTasks();
 +  const channels = useChannels();
 +  const [revision, setRevision] = createSignal(0);
@@ -2018,13 +2665,25 @@ index 00000000..bdec6a8a
 +    if (!server || !owner || !thread) return;
 +    let live = true;
 +    let revision = -1;
++    let latest: ConversationSnapshot | undefined;
++    let step: { turnId: string; detail: string } | undefined = turnProgress()[id];
 +    const allowed = () => live && context() === bound && agent(id)?.threadId === thread;
++    const text = createLiveText();
++    const show = () => {
++      if (!latest || !allowed()) return;
++      const page = withLiveText(latest, text.newerThan(latest), "latest");
++      const turn = activeTurns()[id] ? page.activeTurnId : null;
++      const brief = frontPageBrief(page.messages, turn, step?.turnId === turn ? stepText(step?.detail) : undefined);
++      update({ author: owner.name, ownerId: id, ...brief });
++    };
 +    const accept = (snapshot: ConversationSnapshot) => {
 +      if (!allowed() || snapshot.agentId !== id || snapshot.threadId !== thread || snapshot.revision < revision) return;
 +      revision = snapshot.revision;
-+      const brief = frontPageBrief(snapshot.messages, activeTurns()[id] ? snapshot.activeTurnId : null);
-+      update({ author: owner.name, ownerId: id, ...brief });
++      latest = snapshot;
++      text.releaseThrough(id, snapshot.revision);
++      show();
 +    };
++    const shown = pacedRead(async () => show(), 100);
 +    const port = conversationPort().agent;
 +    const reads = pacedRead(() =>
 +      port.readConversationPage({ agentId: id, anchor: { type: "latest" } }, server).then(accept, () => {}),
@@ -2036,11 +2695,18 @@ index 00000000..bdec6a8a
 +        reads.run();
 +      }
 +      if (event.type === "conversation-page" && event.page.agentId === id) accept(event.page);
++      if (event.type === "conversation-delta" && event.agentId === id && event.threadId === thread && text.keep(event))
++        shown.run();
++      if (event.type === "turn-progress" && event.agentId === id && event.threadId === thread) {
++        step = { turnId: event.turnId, detail: shownTurnProgress(event).detail };
++        shown.run();
++      }
 +    });
 +    reads.run();
 +    return () => {
 +      live = false;
 +      reads.stop();
++      shown.stop();
 +      stop();
 +    };
 +  }
@@ -2048,16 +2714,16 @@ index 00000000..bdec6a8a
 +    const entry = task(agentId, id);
 +    if (!entry) return;
 +    const turn = entry.state === "running" ? entry.activeTurnId : null;
-+    const progress = turn ? entry.progress?.trim() : undefined;
++    const progress = turn ? stepText(entry.progress) : undefined;
 +    const snapshot = tasks.conversation(id);
 +    const brief: FrontPageBrief =
 +      snapshot?.agentId === agentId && snapshot.threadId === entry.threadId
-+        ? frontPageBrief(snapshot.messages, snapshot.activeTurnId === turn ? turn : null)
-+        : {};
++        ? frontPageBrief(snapshot.messages, turn, progress)
++        : { now: progress };
 +    const error = entry.state === "idle" && entry.outcome === "failed" ? entry.error?.trim() : undefined;
 +    return {
 +      ...brief,
-+      now: brief.now ?? (progress || error ? currentText().sourceText(progress || error || "") : undefined),
++      now: brief.now ?? stepText(error),
 +    };
 +  }
 +  function channelLine(page: ChannelPage, parent: string, id: string): FrontPageLine | undefined {
@@ -2084,7 +2750,8 @@ index 00000000..bdec6a8a
 +        own.map((item) => item.message),
 +        entry.activeTurnId === undefined ? openTurn(live.message) : entry.activeTurnId,
 +      );
-+      if (brief.now || brief.waiting) return { author: live.author.name, ownerId: live.author.id, ...brief };
++      if (brief.now || brief.waiting || brief.writing)
++        return { author: live.author.name, ownerId: live.author.id, ...brief };
 +    }
 +    const last = rows.findLast((item) => item.message.status === "completed" && isAgentAnswer(item.message));
 +    return last && { author: last.author.name, ownerId: last.author.id, ...frontPageBrief([last.message]) };
@@ -2173,10 +2840,10 @@ index 00000000..bdec6a8a
 +export type FrontPageSource = ReturnType<typeof createFrontPageSource>;
 diff --git a/src/renderer/src/features/conversation/front-page.css b/src/renderer/src/features/conversation/front-page.css
 new file mode 100644
-index 00000000..3d7817d6
+index 0000000000000000000000000000000000000000..14018a6051896f52c5a826d83c5dd07a2dff5592
 --- /dev/null
 +++ b/src/renderer/src/features/conversation/front-page.css
-@@ -0,0 +1,284 @@
+@@ -0,0 +1,291 @@
 +.conversation-header:has(.front-page-anchor) {
 +  --front-stock: var(--openbot-front-page-stock);
 +  --front-ink: var(--openbot-front-page-ink);
@@ -2351,6 +3018,13 @@ index 00000000..3d7817d6
 +.front-page-brief .front-page-summary {
 +  -webkit-line-clamp: 4;
 +}
++/* While the agent writes, the newest lines stay in view and the older ones go out at the top. */
++.front-page-brief .front-page-summary[data-writing] {
++  display: flex;
++  flex-direction: column;
++  justify-content: flex-end;
++  max-height: 5.6em;
++}
 +.front-page-brief :is(.front-page-now, .front-page-ask) {
 +  font-weight: bold;
 +}
@@ -2461,3 +3135,44 @@ index 00000000..3d7817d6
 +    animation: none;
 +  }
 +}
+diff --git a/src/renderer/src/features/conversation/live-text.ts b/src/renderer/src/features/conversation/live-text.ts
+index f9b05fb4fdc3d9e34e2dd086e07f3b890c81b10e..963bafce914d787689d01e759a01cd2c200d58c3 100644
+--- a/src/renderer/src/features/conversation/live-text.ts
++++ b/src/renderer/src/features/conversation/live-text.ts
+@@ -1,4 +1,4 @@
+-import type { AgentEvent, ConversationMessage, ConversationPage } from "@openbot/contracts/ipc";
++import type { AgentEvent, ConversationMessage, ConversationPage, ConversationSnapshot } from "@openbot/contracts/ipc";
+ 
+ export type ConversationDeltaEvent = Extract<AgentEvent, { type: "conversation-delta" }>;
+ 
+@@ -24,13 +24,13 @@ export interface LiveText {
+   release(event: ConversationDeltaEvent): void;
+   releaseThrough(agentId: string, revision: number): void;
+   covers(page: ConversationPage): boolean;
+-  newerThan(page: ConversationPage): ConversationDeltaEvent[];
++  newerThan(page: ConversationSnapshot): ConversationDeltaEvent[];
+   keepsMessage(agentId: string, messageId: string): boolean;
+   forget(agentId: string): void;
+   clear(): void;
+ }
+ 
+-function inThread(page: ConversationPage, threadId: string): boolean {
++function inThread(page: ConversationSnapshot, threadId: string): boolean {
+   return page.threadId === null || page.threadId === threadId;
+ }
+ 
+@@ -215,11 +215,11 @@ export function createLiveText(): LiveText {
+   };
+ }
+ 
+-export function withLiveText(
+-  page: ConversationPage,
++export function withLiveText<Page extends ConversationSnapshot>(
++  page: Page,
+   deltas: readonly ConversationDeltaEvent[],
+   window: "latest" | "around",
+-): ConversationPage {
++): Page {
+   const last = deltas.at(-1);
+   if (!last) return page;
+   const messages = [...page.messages];

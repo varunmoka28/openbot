@@ -1,4 +1,4 @@
-import type { AgentEvent, ConversationMessage, ConversationPage } from "@openbot/contracts/ipc";
+import type { AgentEvent, ConversationMessage, ConversationPage, ConversationSnapshot } from "@openbot/contracts/ipc";
 
 export type ConversationDeltaEvent = Extract<AgentEvent, { type: "conversation-delta" }>;
 
@@ -24,13 +24,13 @@ export interface LiveText {
   release(event: ConversationDeltaEvent): void;
   releaseThrough(agentId: string, revision: number): void;
   covers(page: ConversationPage): boolean;
-  newerThan(page: ConversationPage): ConversationDeltaEvent[];
+  newerThan(page: ConversationSnapshot): ConversationDeltaEvent[];
   keepsMessage(agentId: string, messageId: string): boolean;
   forget(agentId: string): void;
   clear(): void;
 }
 
-function inThread(page: ConversationPage, threadId: string): boolean {
+function inThread(page: ConversationSnapshot, threadId: string): boolean {
   return page.threadId === null || page.threadId === threadId;
 }
 
@@ -215,11 +215,11 @@ export function createLiveText(): LiveText {
   };
 }
 
-export function withLiveText(
-  page: ConversationPage,
+export function withLiveText<Page extends ConversationSnapshot>(
+  page: Page,
   deltas: readonly ConversationDeltaEvent[],
   window: "latest" | "around",
-): ConversationPage {
+): Page {
   const last = deltas.at(-1);
   if (!last) return page;
   const messages = [...page.messages];

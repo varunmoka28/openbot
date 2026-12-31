@@ -35,6 +35,91 @@ describe("frontPageBrief", () => {
     if (withdrawn.plan) withdrawn.plan.currentTaskLine = "";
     expect(frontPageBrief([reply, note, withdrawn], "t2").now).toBe("Checking the build");
   });
+  it("shows the live step, and the latest words of the turn below it", () => {
+    const later = row({ itemType: "commentary", text: "Now the tests", createdAt: "2026-12-31T02:00:00Z" });
+    expect(frontPageBrief([reply, note, later], "t2", "Reading a file")).toMatchObject({
+      now: "Reading a file",
+      ask: undefined,
+      summary: "Now the tests",
+      at: later.createdAt,
+    });
+    expect(frontPageBrief([reply, note, plan("inProgress")], "t2", "Reading a file")).toMatchObject({
+      now: "Run tests · Reading a file",
+      summary: "Checking the build",
+    });
+  });
+  it("shows the last reply below the live step until the turn has words", () => {
+    expect(frontPageBrief([reply], "t2", "Reading a file")).toMatchObject({
+      now: "Reading a file",
+      ask: undefined,
+      summary: "Unused code is out. May we merge it?",
+      at: reply.createdAt,
+    });
+  });
+  it("shows an answer while the agent writes it, without the old reply", () => {
+    expect(frontPageBrief([reply, note, row({ status: "streaming", text: "All **checks**" })], "t2")).toMatchObject({
+      now: undefined,
+      writing: true,
+      summary: "All checks",
+    });
+    const writing = row({ status: "streaming", text: "All checks" });
+    expect(frontPageBrief([reply, plan("inProgress"), writing], "t2", "Reading a file")).toMatchObject({
+      now: "Run tests",
+      summary: "All checks",
+    });
+  });
+  it("does not show a live step when no turn runs", () => {
+    expect(frontPageBrief([reply], null, "Reading a file").now).toBeUndefined();
+  });
+  it("shows coloured text as plain words", () => {
+    const coloured = String.raw`$\textcolor{#FFE066}{\textsf{A public Claude mod already}}$ $\textcolor{#FFE066}{\textsf{saves 40\% \& \$5}}$`;
+    const words = "A public Claude mod already saves 40% & $5";
+    expect(frontPageBrief([row({ text: coloured })]).summary).toBe(words);
+    expect(frontPageBrief([row({ itemType: "commentary", text: coloured })], "t2").now).toBe(words);
+    const planned = plan("inProgress");
+    if (planned.plan) planned.plan.currentTaskLine = coloured;
+    expect(frontPageBrief([planned], "t2").now).toBe(words);
+  });
+  it("shows no code while the agent writes coloured text", () => {
+    const text = String.raw`Hello $\textcolor{#FFE066}{\textsf{A pub}}$`;
+    const seen = Array.from(
+      { length: text.length - 6 },
+      (_, end) => frontPageBrief([row({ status: "streaming", text: text.slice(0, end + 7) })], "t2").summary,
+    );
+    expect([...new Set(seen)]).toEqual(["Hello $", "Hello", "Hello A", "Hello A p", "Hello A pu", "Hello A pub"]);
+  });
+  it("keeps the words around a whole formula and a price while the agent writes", () => {
+    const seen = (text: string) => frontPageBrief([row({ status: "streaming", text })], "t2").summary;
+    expect(seen(String.raw`Hello $\textcolor{#FFE066}{\textsf{Done}}$: see C:\temp`)).toBe(
+      String.raw`Hello Done: see C:\temp`,
+    );
+    expect(seen(String.raw`It costs $5 in C:\temp`)).toBe(String.raw`It costs $5 in C:\temp`);
+    expect(seen(String.raw`Done $x$ and $\textcolor{#FF`)).toBe("Done x and");
+  });
+  it("shows a formula over many lines only when it is whole", () => {
+    const seen = (text: string) => frontPageBrief([row({ status: "streaming", text })], "t2").summary;
+    const open = String.raw`Area:
+
+$$
+x = \frac{a}{b`;
+    expect(seen(open)).toBe("Area:");
+    expect(seen(`${open}}\n$$\n\nNext`)).toBe("Area: x = a/b Next");
+  });
+  it("shows the newest words of a long answer while the agent writes it, then its start", () => {
+    const text = `First line\n\n${"More words here. ".repeat(600)}\n\nThe last line`;
+    const seen = frontPageBrief([row({ status: "streaming", text })], "t2").summary;
+    expect(seen).toMatch(/^….*The last line$/u);
+    expect(seen?.length).toBeLessThanOrEqual(601);
+    expect(frontPageBrief([row({ text })]).summary).toMatch(/^First line More words/u);
+  });
+  it("keeps the latest note until an answer has a readable word", () => {
+    const opening = row({ status: "streaming", text: String.raw`$\textcolor{#FF` });
+    expect(frontPageBrief([reply, note, opening], "t2", "Reading a file")).toMatchObject({
+      now: "Reading a file",
+      writing: false,
+      summary: "Checking the build",
+    });
+  });
   it("shows the last reply and its question when idle", () => {
     expect(frontPageBrief([reply, note])).toMatchObject({
       now: undefined,
