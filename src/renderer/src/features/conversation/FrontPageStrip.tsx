@@ -56,13 +56,20 @@ export function FrontPageStrip(props: {
   createEffect(watchKey, (key) => {
     setReceived(undefined);
     const target = trigger();
-    if (!key || !target) { close(); return; }
+    if (!key || !target) {
+      close();
+      return;
+    }
     target.element.setAttribute("data-front-preview", "");
     let live = true;
     const stop = current()?.watch?.((line) => {
       if (live && target === trigger()) setReceived(line ? { trigger: target, line } : undefined);
     });
-    return () => { live = false; target.element.removeAttribute("data-front-preview"); stop?.(); };
+    return () => {
+      live = false;
+      target.element.removeAttribute("data-front-preview");
+      stop?.();
+    };
   });
   const line = () => {
     const value = received();
@@ -94,66 +101,100 @@ export function FrontPageStrip(props: {
     const capture = { ...options, capture: true };
     const identify = (node: EventTarget | null): Trigger | undefined => {
       if (!(node instanceof Element) || node.closest(".agent-threads-tab-close, [data-renaming]")) return;
-      const element = node.closest<HTMLElement>("[data-front-pin], .conversation-title[data-tab], .agent-threads-tab");
+      const element = node.closest<HTMLElement>(".conversation-title[data-tab], .agent-threads-tab");
       if (!element || !header.contains(element) || element.matches(":disabled")) return;
       const id = element.dataset.threadId;
-      const key = id ? `tab:${id}` : element.hasAttribute("data-front-pin") ? "pin" : "title";
+      const key = id ? `tab:${id}` : "title";
       if (props.resolve(key)) return { element, key, scope: props.scope };
     };
     const show = (next: Trigger) => {
       cancel();
-      if (next.element !== trigger()?.element && next.element !== suppressed && next.scope === props.scope && next.element.isConnected && props.resolve(next.key))
+      if (
+        next.element !== trigger()?.element &&
+        next.element !== suppressed &&
+        next.scope === props.scope &&
+        next.element.isConnected &&
+        props.resolve(next.key)
+      )
         setTrigger(next);
     };
     let previousY = 0;
     let descending = false;
-    header.addEventListener("pointermove", (event) => {
-      cancel();
-      if (event.buttons || event.pointerType === "touch" || (action && action === document.activeElement)) return;
-      const next = identify(event.target);
-      if (next?.element !== suppressed) suppressed = undefined;
-      if (previousY !== event.clientY) descending = event.clientY > previousY;
-      previousY = event.clientY;
-      if (!next || next.element === trigger()?.element) return;
-      if (!current()) { show(next); return; }
-      // Each movement cancels the candidate, including movement through gaps.
-      timer = setTimeout(() => { if (next.element.matches(":hover")) show(next); }, descending ? 280 : 150);
-    }, options);
-    header.addEventListener("pointerleave", () => {
-      cancel();
-      suppressed = undefined;
-      if (action !== document.activeElement && !trigger()?.element.matches(":focus-visible")) close();
-    }, options);
-    header.addEventListener("focusin", (event) => {
-      cancel();
-      const next = identify(event.target);
-      if (next) show(next);
-      else if (!(event.target instanceof Element && event.target.closest(".front-page-strip"))) close();
-    }, options);
-    header.addEventListener("focusout", (event) => {
-      if (!(event.relatedTarget instanceof Node && header.contains(event.relatedTarget))) close();
-    }, options);
-    document.addEventListener("keydown", (event) => {
-      if (!current()) return;
-      const origin = trigger()?.element;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        close(header.contains(document.activeElement));
-      } else if (event.key === "Tab" && !event.shiftKey && document.activeElement === origin && action?.isConnected) {
-        event.preventDefault();
-        // Else the tab list's own Tab handling moves focus back to the tab.
-        event.stopPropagation();
-        action.focus();
-      } else if (event.key === "Tab" && event.shiftKey && document.activeElement === action) {
-        event.preventDefault();
-        origin?.focus();
-      } else if ((event.key === "Enter" || event.key === " ") && event.target === origin) {
-        event.preventDefault();
-        event.stopPropagation();
-        activate();
-      }
-    }, capture);
+    header.addEventListener(
+      "pointermove",
+      (event) => {
+        cancel();
+        if (event.buttons || event.pointerType === "touch" || (action && action === document.activeElement)) return;
+        const next = identify(event.target);
+        if (next?.element !== suppressed) suppressed = undefined;
+        if (previousY !== event.clientY) descending = event.clientY > previousY;
+        previousY = event.clientY;
+        if (!next || next.element === trigger()?.element) return;
+        if (!current()) {
+          show(next);
+          return;
+        }
+        // Each movement cancels the candidate, including movement through gaps.
+        timer = setTimeout(
+          () => {
+            if (next.element.matches(":hover")) show(next);
+          },
+          descending ? 280 : 150,
+        );
+      },
+      options,
+    );
+    header.addEventListener(
+      "pointerleave",
+      () => {
+        cancel();
+        suppressed = undefined;
+        if (action !== document.activeElement && !trigger()?.element.matches(":focus-visible")) close();
+      },
+      options,
+    );
+    header.addEventListener(
+      "focusin",
+      (event) => {
+        cancel();
+        const next = identify(event.target);
+        if (next) show(next);
+        else if (!(event.target instanceof Element && event.target.closest(".front-page-strip"))) close();
+      },
+      options,
+    );
+    header.addEventListener(
+      "focusout",
+      (event) => {
+        if (!(event.relatedTarget instanceof Node && header.contains(event.relatedTarget))) close();
+      },
+      options,
+    );
+    document.addEventListener(
+      "keydown",
+      (event) => {
+        if (!current()) return;
+        const origin = trigger()?.element;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          close(header.contains(document.activeElement));
+        } else if (event.key === "Tab" && !event.shiftKey && document.activeElement === origin && action?.isConnected) {
+          event.preventDefault();
+          // Else the tab list's own Tab handling moves focus back to the tab.
+          event.stopPropagation();
+          action.focus();
+        } else if (event.key === "Tab" && event.shiftKey && document.activeElement === action) {
+          event.preventDefault();
+          origin?.focus();
+        } else if ((event.key === "Enter" || event.key === " ") && event.target === origin) {
+          event.preventDefault();
+          event.stopPropagation();
+          activate();
+        }
+      },
+      capture,
+    );
     const dismiss = (event: Event) => {
       if (event.target instanceof Element && event.target.closest(".front-page-strip")) return;
       suppressed = identify(event.target)?.element;
@@ -162,25 +203,48 @@ export function FrontPageStrip(props: {
     document.addEventListener("pointerdown", dismiss, capture);
     document.addEventListener("click", dismiss, capture);
     window.addEventListener("blur", () => close(), options);
-    return () => { events.abort(); removed.disconnect(); cancel(); };
+    return () => {
+      events.abort();
+      removed.disconnect();
+      cancel();
+    };
   });
   return (
     <>
       <span ref={anchor} class="front-page-anchor" hidden />
       <Show when={current()}>
-        <section class="front-page-strip no-drag" data-front-art={trigger()?.element.dataset.frontArt ?? "0"} aria-label={t("conversation.frontPage.preview")}>
+        <section
+          class="front-page-strip no-drag"
+          data-front-art={trigger()?.element.dataset.frontArt ?? "0"}
+          aria-label={t("conversation.frontPage.preview")}
+        >
           <div class="front-page-story">
-            <div class="front-page-byline"><strong>{line()?.author ?? current()?.author}</strong><span>{current()?.state}</span></div>
+            <div class="front-page-byline">
+              <strong>{line()?.author ?? current()?.author}</strong>
+              <span>{current()?.state}</span>
+            </div>
             <div class="front-page-spread">
-              <h2 aria-live="polite">{parts()[0]} <em>{parts()[1]}</em></h2>
-              <div class="front-page-art" aria-hidden="true"><i /></div>
+              <h2 aria-live="polite">
+                {parts()[0]} <em>{parts()[1]}</em>
+              </h2>
+              <div class="front-page-art" aria-hidden="true">
+                <i />
+              </div>
             </div>
           </div>
           <footer>
             <span>{headline() === current()?.title ? "" : current()?.title}</span>
             <Show when={!current()?.current} fallback={<strong>{t("conversation.frontPage.current")}</strong>}>
-              <Button ref={(node: HTMLButtonElement) => { action = node; }} variant="ghost" onClick={activate}
-                aria-label={t("conversation.frontPage.switchTo", { title: current()?.title ?? "" })}>{t("conversation.frontPage.switch")} →</Button>
+              <Button
+                ref={(node: HTMLButtonElement) => {
+                  action = node;
+                }}
+                variant="ghost"
+                onClick={activate}
+                aria-label={t("conversation.frontPage.switchTo", { title: current()?.title ?? "" })}
+              >
+                {t("conversation.frontPage.switch")} →
+              </Button>
             </Show>
           </footer>
         </section>

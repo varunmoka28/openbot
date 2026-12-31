@@ -1,7 +1,6 @@
-import { useTabsContext } from "@kobalte/core/tabs";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import { sourceTextValues } from "@openbot/i18n";
-import { Archive, ContextMenu, Input, SlidingTabs, X } from "@openbot/ui";
+import { Archive, ContextMenu, Input, SlidingTabs, useSlidingTabsFocusedKey, X } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, For, flush, onSettled, Show } from "solid-js";
@@ -63,10 +62,10 @@ function ThreadTab(props: {
   first: boolean;
 }) {
   const { t, format } = useText();
-  const tabs = useTabsContext();
+  const focusedKey = useSlidingTabsFocusedKey();
   // The main chat's key is hidden and disabled, so the first tab takes its place in the Tab order.
   const tabStop = () => {
-    const focused = tabs.listState().selectionManager().focusedKey();
+    const focused = focusedKey();
     return focused === props.thread.id || (props.first && (focused == null || focused === MAIN_THREAD_ID)) ? 0 : -1;
   };
   const tabTitle = () => {
@@ -588,7 +587,7 @@ export function ThreadTabs(props: ThreadHeaderProps) {
   const targetId = () => target()?.id ?? props.activeId;
   const canRename = () => renamable(props, target());
   const isMenuTarget = (id: string) => menuOpen() && menuTarget() === id;
-  const activation = (): "manual" | "automatic" => props.frontPageEnabled ? "manual" : "automatic";
+  const activation = (): "manual" | "automatic" => (props.frontPageEnabled ? "manual" : "automatic");
   const openChosen = (id: string) => {
     if (choosing) props.onOpen(id);
   };
@@ -609,7 +608,12 @@ export function ThreadTabs(props: ThreadHeaderProps) {
           onContextMenu={pickTarget}
           onPointerDown={pickTouchTarget}
         >
-          <SlidingTabs.Root class="agent-threads-tabs-root" activationMode={activation()} value={props.activeId} onChange={openChosen}>
+          <SlidingTabs.Root
+            class="agent-threads-tabs-root"
+            activationMode={activation()}
+            value={props.activeId}
+            onChange={openChosen}
+          >
             <SlidingTabs.List
               ref={list}
               class="agent-threads-tabs"

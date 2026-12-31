@@ -23,7 +23,6 @@ export interface ConversationHeaderProps {
   remoteControl?: ConversationHeaderRemoteControl | undefined;
   pinnedMessages?: PinnedMessagesProps | undefined;
   threads?: JSX.Element | undefined;
-  leadingTab?: JSX.Element | undefined;
   threadPreview?: JSX.Element | undefined;
   goldTitle?: boolean | undefined;
   titleSelected?: boolean | undefined;
@@ -239,7 +238,6 @@ export function ConversationHeader(props: ConversationHeaderProps) {
   return (
     <header ref={header} class="window-drag conversation-header">
       <div class="conversation-heading-group">
-        {props.leadingTab}
         <Show when={props.agent} fallback={props.title}>
           {(agent) => (
             <Button

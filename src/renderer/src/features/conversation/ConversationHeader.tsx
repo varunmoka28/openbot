@@ -190,7 +190,6 @@ export function ConversationHeader() {
   return (
     <SharedConversationHeader
       agent={props.agent}
-      leadingTab={frontPage.leading()}
       goldTitle={frontPage.enabled() && frontPage.same()}
       threadPreview={frontPage.strip()}
       title={
