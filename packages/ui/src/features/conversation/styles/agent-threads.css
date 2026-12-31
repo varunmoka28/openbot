@@ -185,6 +185,21 @@
   text-overflow: ellipsis;
 }
 
+.agent-threads-tab.ui-sliding-tabs-trigger:has(.agent-threads-tab-label) {
+  width: 240px;
+  min-width: 160px;
+  max-width: 240px;
+}
+
+.agent-threads-tab-label {
+  flex: none;
+  margin-inline-start: auto;
+  padding-inline: var(--openbot-space-1-5);
+  border: 1px solid currentcolor;
+  border-radius: var(--openbot-radius-pill);
+  font-size: var(--openbot-text-xs);
+}
+
 .agent-threads-title-numbered {
   display: flex;
   white-space: nowrap;

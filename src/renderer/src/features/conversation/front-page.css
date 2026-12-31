@@ -12,11 +12,6 @@
 .conversation-header:has(.front-page-anchor) :is(.agent-threads-tab, .conversation-title) {
   color: var(--front-stock);
 }
-.conversation-header:has(.front-page-anchor) [data-front-preview] {
-  background: var(--front-stock);
-  color: var(--front-ink);
-  border-radius: var(--openbot-radius-sm) var(--openbot-radius-sm) 0 0;
-}
 .conversation-header:has(.front-page-anchor) [data-front-gold] {
   flex: 0 1 auto;
   min-width: 32px;
@@ -24,9 +19,16 @@
   background: var(--front-gold);
   color: var(--front-ink);
 }
+/* The glass window styles clear the background of the selected tab, which left dark text on the dark bar. */
 .conversation-header:has(.front-page-anchor) .conversation-title.ui-button[data-tab][data-front-gold] {
-  background: var(--front-gold);
-  color: var(--front-ink);
+  background: var(--front-gold) !important;
+  color: var(--front-ink) !important;
+}
+.conversation-header:has(.front-page-anchor) .conversation-title.ui-button[data-tab][data-front-preview],
+.conversation-header:has(.front-page-anchor) .ui-sliding-tabs-trigger[data-front-preview] {
+  background: var(--front-stock) !important;
+  color: var(--front-ink) !important;
+  border-radius: var(--openbot-radius-sm) var(--openbot-radius-sm) 0 0;
 }
 .conversation-header:has(.front-page-narrow-tabs) {
   height: calc(var(--openbot-control-sm) + 46px);
@@ -145,7 +147,7 @@
 .front-page-spread h2 {
   margin: 0;
   font:
-    bold clamp(24px, 5.8cqw, 80px) / 1 Georgia,
+    bold clamp(24px, 4.6cqw, 60px) / 1 Georgia,
     "Times New Roman",
     serif;
   letter-spacing: -0.045em;
@@ -154,6 +156,32 @@
 .front-page-spread em {
   display: block;
   font-weight: normal;
+}
+.front-page-brief p {
+  display: -webkit-box;
+  margin: 0.6em 0 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font:
+    17px / 1.4 Georgia,
+    "Times New Roman",
+    serif;
+  overflow-wrap: anywhere;
+}
+.front-page-brief .front-page-summary {
+  -webkit-line-clamp: 4;
+}
+.front-page-brief :is(.front-page-now, .front-page-ask) {
+  font-weight: bold;
+}
+.front-page-now::before {
+  content: "▶ " / "";
+  color: var(--front-red);
+}
+.front-page-ask,
+.front-page-brief time {
+  color: var(--front-red);
 }
 .front-page-art {
   position: relative;
@@ -189,7 +217,7 @@
     front-sway 4.8s 0.4s ease-in-out infinite;
 }
 .front-page-strip footer {
-  justify-content: space-between;
+  justify-content: flex-end;
   border-block: 1px solid var(--front-ink);
   border-bottom-width: 4px;
   padding-block: 0.35rem;

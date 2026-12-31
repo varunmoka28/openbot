@@ -1,4 +1,5 @@
-import type { ChannelPage, ConversationSnapshot } from "@openbot/contracts/ipc";
+import { type ChannelPage, type ConversationSnapshot, isAgentAnswer } from "@openbot/contracts/ipc";
+import { currentText } from "@openbot/ui/text";
 import { createSignal, onSettled } from "solid-js";
 import { useTurns } from "../../turns";
 import { useAgentTasks } from "../agent-tasks/agent-tasks-context";
@@ -8,11 +9,11 @@ import { useChannels } from "../channels/channels-context";
 import { useServerScope } from "../servers/server-scope";
 import { useServers } from "../servers/servers-context";
 import { conversationPort } from "./conversation-port";
+import { type FrontPageBrief, frontPageBrief } from "./front-page-brief";
 
-export interface FrontPageLine {
+export interface FrontPageLine extends FrontPageBrief {
   author: string;
   ownerId: string;
-  text: string;
 }
 
 export function createFrontPageSource(account: () => string) {
@@ -34,87 +35,120 @@ export function createFrontPageSource(account: () => string) {
   const context = () => JSON.stringify([key(), activeServer()?.connectionSequence, ready()]);
   const configured = () => {
     revision();
-    try { return localStorage.getItem(key()); } catch { return null; }
+    try {
+      return localStorage.getItem(key());
+    } catch {
+      return null;
+    }
   };
-  const agent = (id: string) => ready() && canChat(id) ? agentList().find((item) => item.id === id) : undefined;
+  const agent = (id: string) => (ready() && canChat(id) ? agentList().find((item) => item.id === id) : undefined);
   const serverId = () => activeServer()?.id;
-  const channel = (id: string) => ready() ? channels.state.channels.find((item) => item.id === id) : undefined;
-  const task = (agentId: string, id: string) => agent(agentId) && tasks.snapshot(agentId)?.tasks.find(
-    (entry) => entry.id === id && entry.agentId === agentId && entry.state !== "closed",
-  );
+  const channel = (id: string) => (ready() ? channels.state.channels.find((item) => item.id === id) : undefined);
+  const task = (agentId: string, id: string) =>
+    agent(agentId) &&
+    tasks
+      .snapshot(agentId)
+      ?.tasks.find((entry) => entry.id === id && entry.agentId === agentId && entry.state !== "closed");
   function watchMain(id: string, update: (line?: FrontPageLine) => void) {
     const server = activeServer()?.id;
     const bound = context();
     const owner = agent(id);
     const thread = owner?.threadId;
-    const turn = activeTurns()[id];
-    if (!server || !owner || !turn || !thread) return;
+    if (!server || !owner || !thread) return;
     let live = true;
     let revision = -1;
     let generation = 0;
-    const allowed = () => live && context() === bound && agent(id)?.threadId === thread && activeTurns()[id] === turn;
+    const allowed = () => live && context() === bound && agent(id)?.threadId === thread;
     const accept = (snapshot: ConversationSnapshot) => {
       if (!allowed() || snapshot.agentId !== id || snapshot.threadId !== thread || snapshot.revision < revision) return;
       revision = snapshot.revision;
-      const row = snapshot.activeTurnId === turn && snapshot.messages.find((item) =>
-        item.id === `${turn}:plan` && item.turnId === turn && item.itemType === "plan" &&
-        item.author === "assistant" && !item.senderAgentId && item.status === "streaming"
-      );
-      const text = row && row.plan?.currentTaskLine;
-      update(text ? { author: owner.name, ownerId: id, text } : undefined);
+      const brief = frontPageBrief(snapshot.messages, activeTurns()[id] ? snapshot.activeTurnId : null);
+      update({ author: owner.name, ownerId: id, ...brief });
     };
     const port = conversationPort().agent;
     const read = () => {
       const request = ++generation;
-      update();
-      void port.readConversationPage({ agentId: id, anchor: { type: "latest" } }, server).then((page) => {
-        if (request === generation) accept(page);
-      }, () => {});
+      void port.readConversationPage({ agentId: id, anchor: { type: "latest" } }, server).then(
+        (page) => {
+          if (request === generation) accept(page);
+        },
+        () => {},
+      );
     };
     const stop = port.onScopedEvent(({ serverId, event }) => {
       if (serverId !== server || !allowed()) return;
       if (event.type === "conversation") accept(event.snapshot);
       if (event.type === "conversation-invalidated" && event.agentId === id && event.revision > revision) {
-        revision = event.revision;
         read();
       }
       if (event.type === "conversation-page" && event.page.agentId === id) accept(event.page);
     });
     read();
-    return () => { live = false; stop(); };
+    return () => {
+      live = false;
+      stop();
+    };
   }
-  function taskLine(agentId: string, id: string) {
+  function taskBrief(agentId: string, id: string): FrontPageBrief | undefined {
     const entry = task(agentId, id);
+    if (!entry) return;
+    const turn = entry.state === "running" ? entry.activeTurnId : null;
+    const progress = turn ? entry.progress?.trim() : undefined;
     const snapshot = tasks.conversation(id);
-    if (!entry?.activeTurnId || entry.state !== "running" || snapshot?.agentId !== agentId ||
-        snapshot.threadId !== entry.threadId || snapshot.activeTurnId !== entry.activeTurnId) return undefined;
-    const turn = entry.activeTurnId;
-    return snapshot.messages.find((row) => row.id === `${turn}:plan` && row.turnId === turn &&
-      row.author === "assistant" && row.itemType === "plan" && row.status === "streaming")?.plan?.currentTaskLine;
+    const brief: FrontPageBrief =
+      snapshot?.agentId === agentId && snapshot.threadId === entry.threadId
+        ? frontPageBrief(snapshot.messages, snapshot.activeTurnId === turn ? turn : null)
+        : {};
+    const error = entry.state === "idle" && entry.outcome === "failed" ? entry.error?.trim() : undefined;
+    return {
+      ...brief,
+      now: brief.now ?? (progress || error ? currentText().sourceText(progress || error || "") : undefined),
+    };
   }
   function channelLine(page: ChannelPage, parent: string, id: string): FrontPageLine | undefined {
-    if (!channel(parent) || page.channel.id !== id || page.channel.archived ||
-        (page.channel.parentChannelId ?? id) !== parent) return;
-    const active = page.tasks.filter((item) => item.state === "running");
-    const entry = active.length === 1 ? active[0] : undefined;
-    if (!entry?.activeTurnId || entry.channelId !== id || !entry.ownerAgentId ||
-        !page.channel.members.some((item) => item.agentId === entry.ownerAgentId)) return;
-    const turn = entry.activeTurnId;
-    const row = page.messages.findLast((item) => item.channelId === id && !item.superseded &&
-      item.taskId === entry.id && item.author.kind === "agent" && item.author.id === entry.ownerAgentId &&
-      item.message.id === `${turn}:plan` && item.message.turnId === turn && item.message.author === "assistant" &&
-      item.message.status === "streaming" && item.message.itemType === "plan");
-    const text = row?.message.plan?.currentTaskLine;
-    return row && text ? { author: row.author.name, ownerId: row.author.id, text } : undefined;
+    if (
+      !channel(parent) ||
+      page.channel.id !== id ||
+      page.channel.archived ||
+      (page.channel.parentChannelId ?? id) !== parent
+    )
+      return;
+    const members = new Set(page.channel.members.map((item) => item.agentId));
+    const rows = page.messages.filter(
+      (item) =>
+        item.channelId === id && !item.superseded && item.author.kind === "agent" && members.has(item.author.id),
+    );
+    const running = page.tasks.filter((item) => item.state === "running" && item.channelId === id && item.activeTurnId);
+    const live = rows.findLast((item) =>
+      running.some((entry) => entry.id === item.taskId && entry.ownerAgentId === item.author.id),
+    );
+    const entry = running.find((item) => item.id === live?.taskId);
+    if (live && entry) {
+      const own = rows.filter((item) => item.taskId === entry.id && item.author.id === live.author.id);
+      const brief = frontPageBrief(
+        own.map((item) => item.message),
+        entry.activeTurnId,
+      );
+      if (brief.now || brief.waiting) return { author: live.author.name, ownerId: live.author.id, ...brief };
+    }
+    const last = rows.findLast((item) => item.message.status === "completed" && isAgentAnswer(item.message));
+    return last && { author: last.author.name, ownerId: last.author.id, ...frontPageBrief([last.message]) };
   }
   return {
-    ready, serverId, context, configured, agent, channel, watchMain, taskLine,
+    ready,
+    serverId,
+    context,
+    configured,
+    agent,
+    channel,
+    watchMain,
+    taskBrief,
     channelThread: (parent: string, id: string) =>
       channels.state.threads.find((thread) => thread.parentChannelId === parent && thread.id === id),
     mainTurn: (id: string) => agent(id) && activeTurns()[id],
     task,
     loadTask: (agentId: string, id: string) => {
-      if (task(agentId, id)?.activeTurnId) tasks.openTask(agentId, id, false);
+      if (task(agentId, id)) tasks.openTask(agentId, id, false);
     },
     configure: (id: string | null) => {
       if (id && !agent(id)) return;
@@ -126,25 +160,44 @@ export function createFrontPageSource(account: () => string) {
       const bound = context();
       const server = activeServer()?.id;
       let generation = 0;
-      const allowed = () => server && bound === context() && channel(parent) &&
-        (id === parent || channels.parentOf(id) === parent);
+      const allowed = () =>
+        server && bound === context() && channel(parent) && (id === parent || channels.parentOf(id) === parent);
       const read = () => {
         const request = ++generation;
-        update();
-        if (!server || !allowed()) return;
-        void channels.port().agent.readChannel({ channelId: id }, server).then((page) => {
-          if (request === generation && allowed()) update(channelLine(page, parent, id));
-        }, () => {});
+        if (!server || !allowed()) {
+          update();
+          return;
+        }
+        void channels
+          .port()
+          .agent.readChannel({ channelId: id }, server)
+          .then(
+            (page) => {
+              if (request === generation && allowed()) update(channelLine(page, parent, id));
+            },
+            () => {
+              if (request === generation) update();
+            },
+          );
       };
       const stop = channels.onChange((target) => {
         if (target === null || target === id || target === parent) read();
       });
       const stopAccess = conversationPort().agent.onScopedEvent((scoped) => {
-        if (scoped.serverId === server && (scoped.event.type === "agent-access-changed" ||
-            scoped.event.type === "hidden-agents-changed")) read();
+        if (
+          scoped.serverId === server &&
+          (scoped.event.type === "agent-access-changed" || scoped.event.type === "hidden-agents-changed")
+        ) {
+          update();
+          read();
+        }
       });
       read();
-      return () => { generation++; stopAccess(); stop(); };
+      return () => {
+        generation++;
+        stopAccess();
+        stop();
+      };
     },
   };
 }

@@ -17,6 +17,8 @@ export interface ThreadItem {
   updatedAt: string;
   status: ThreadStatus;
   unread?: number | undefined;
+  /** The last turn was stopped before it finished. */
+  stopped?: boolean | undefined;
   naming?: boolean | undefined;
   liveMeeting?: boolean;
   stem?: ThreadStem | undefined;

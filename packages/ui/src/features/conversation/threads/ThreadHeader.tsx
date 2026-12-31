@@ -122,7 +122,9 @@ function ThreadRow(props: ThreadHeaderProps) {
         <NewThreadButton disabled={!props.canStartNew} onNew={props.onNew} />
       </Show>
       <Show when={mode() !== "tabs" && props.frontPageEnabled && props.tabs.length > 0}>
-        <div class="front-page-narrow-tabs"><ThreadTabs {...props} /></div>
+        <div class="front-page-narrow-tabs">
+          <ThreadTabs {...props} />
+        </div>
       </Show>
       <ThreadMenu {...props} mode={measured()} />
       <Show when={mode() !== "tabs" && (foldMark() === undefined || foldMark() === "name")}>
@@ -135,7 +137,10 @@ function ThreadRow(props: ThreadHeaderProps) {
 export function ThreadHeader(props: ThreadHeaderProps) {
   const single = () => props.tabs.length === 0 && props.threads.length === 0 && props.archived.length === 0;
   return (
-    <Show when={!single() || props.frontPageSetting !== undefined} fallback={<NewThreadButton disabled={!props.canStartNew} onNew={props.onNew} />}>
+    <Show
+      when={!single() || props.frontPageSetting !== undefined}
+      fallback={<NewThreadButton disabled={!props.canStartNew} onNew={props.onNew} />}
+    >
       <ThreadRow {...props} />
     </Show>
   );

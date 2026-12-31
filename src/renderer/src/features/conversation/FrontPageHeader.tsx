@@ -1,4 +1,4 @@
-import { threadStatusLabel } from "@openbot/ui/features/conversation/threads/ThreadStatusMark";
+import { threadWorkLabel } from "@openbot/ui/features/conversation/threads/thread-items";
 import { MAIN_THREAD_ID } from "@openbot/ui/features/conversation/threads/thread-types";
 import { useText } from "@openbot/ui/text";
 import { Show } from "solid-js";
@@ -52,7 +52,7 @@ export function createFrontPageHeader(props: ConversationProps) {
         author: agent.name,
         watchKey: data.mainTurn(id) ?? "",
         watch: (update) => data.watchMain(id, update),
-        state: data.mainTurn(id) ? t("sidebar.state.working") : t("conversation.frontPage.idle"),
+        state: data.mainTurn(id) ? t("conversation.tasks.section.working") : t("conversation.frontPage.idle"),
         current: !parent() && owner() === id && header.activeId === MAIN_THREAD_ID,
         open: () => {
           if (!parent() && owner() === id) header.onOpen(MAIN_THREAD_ID);
@@ -77,16 +77,16 @@ export function createFrontPageHeader(props: ConversationProps) {
       title: item?.title ?? channel?.name ?? "",
       author: channel?.name ?? props.agent?.name ?? "",
       state: item
-        ? threadStatusLabel(item.status, t) || t("conversation.frontPage.idle")
+        ? t(threadWorkLabel(item) ?? "conversation.frontPage.idle")
         : channel?.activeTasks
-          ? t("sidebar.state.working")
+          ? t("conversation.tasks.section.working")
           : t("conversation.frontPage.idle"),
       current: header.activeId === tabId,
-      line: !group && agentId ? data.taskLine(agentId, id) : undefined,
+      brief: !group && agentId ? () => data.taskBrief(agentId, id) : undefined,
       watchKey: group ? String(channelWorking ?? 0) : (task?.activeTurnId ?? ""),
       accepts: channel ? (line) => channel.members.some((member) => member.agentId === line.ownerId) : undefined,
       watch:
-        group && channelWorking === 1
+        group && item?.kind !== "draft"
           ? (update) => data.watchChannel(group, id, update)
           : task && agentId
             ? () => {

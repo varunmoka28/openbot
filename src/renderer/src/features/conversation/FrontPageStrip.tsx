@@ -1,6 +1,7 @@
 import { Button } from "@openbot/ui";
 import { useText } from "@openbot/ui/text";
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
+import type { FrontPageBrief } from "./front-page-brief";
 import type { FrontPageLine } from "./front-page-source";
 import "./front-page.css";
 
@@ -8,7 +9,7 @@ export interface FrontPageDestination {
   title: string;
   author: string;
   state: string;
-  line?: string | undefined;
+  brief?: (() => FrontPageBrief | undefined) | undefined;
   current: boolean;
   watchKey?: string | undefined;
   accepts?: ((line: FrontPageLine) => boolean) | undefined;
@@ -27,7 +28,7 @@ export function FrontPageStrip(props: {
   resolve: (key: string) => FrontPageDestination | undefined;
   open: (key: string) => void;
 }) {
-  const { t } = useText();
+  const { t, format } = useText();
   let anchor!: HTMLSpanElement;
   let action: HTMLButtonElement | undefined;
   let suppressed: HTMLElement | undefined;
@@ -75,9 +76,16 @@ export function FrontPageStrip(props: {
     const value = received();
     return value && value.trigger === trigger() && current()?.accepts?.(value.line) !== false ? value.line : undefined;
   };
-  const headline = () => line()?.text || current()?.line || current()?.title || "";
+  const brief = createMemo((): FrontPageBrief | undefined => line() ?? current()?.brief?.());
+  const replied = () => {
+    const at = brief()?.at;
+    const date = at ? new Date(at) : undefined;
+    return date && !Number.isNaN(date.getTime())
+      ? format.date(date, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+      : undefined;
+  };
   const parts = createMemo(() => {
-    const words = headline().split(/\s+/u);
+    const words = (current()?.title ?? "").split(/\s+/u);
     const split = words.length > 3 ? Math.ceil(words.length / 2) : words.length;
     return [words.slice(0, split).join(" "), words.slice(split).join(" ")] as const;
   });
@@ -221,19 +229,32 @@ export function FrontPageStrip(props: {
           <div class="front-page-story">
             <div class="front-page-byline">
               <strong>{line()?.author ?? current()?.author}</strong>
-              <span>{current()?.state}</span>
+              <span>{brief()?.waiting ? t("conversation.tasks.section.needsYou") : current()?.state}</span>
             </div>
             <div class="front-page-spread">
-              <h2 aria-live="polite">
-                {parts()[0]} <em>{parts()[1]}</em>
-              </h2>
+              <div>
+                <h2>
+                  {parts()[0]} <em>{parts()[1]}</em>
+                </h2>
+                <div class="front-page-brief" aria-live="polite">
+                  <Show when={brief()?.now}>{(text) => <p class="front-page-now">{text()}</p>}</Show>
+                  <Show when={brief()?.ask}>{(text) => <p class="front-page-ask">{text()}</p>}</Show>
+                  <Show when={brief()?.summary}>
+                    {(text) => (
+                      <p class="front-page-summary">
+                        <Show when={replied()}>{(at) => <time>{at()} </time>}</Show>
+                        {text()}
+                      </p>
+                    )}
+                  </Show>
+                </div>
+              </div>
               <div class="front-page-art" aria-hidden="true">
                 <i />
               </div>
             </div>
           </div>
           <footer>
-            <span>{headline() === current()?.title ? "" : current()?.title}</span>
             <Show when={!current()?.current} fallback={<strong>{t("conversation.frontPage.current")}</strong>}>
               <Button
                 ref={(node: HTMLButtonElement) => {

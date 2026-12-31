@@ -10,6 +10,7 @@ import { ThreadStatusText, ThreadTabIcon, threadAttention } from "./ThreadStatus
 import { ThreadTabGhost } from "./ThreadTabGhost";
 import { ThreadTabMenuItems } from "./ThreadTabMenuItems";
 import { ThreadTitle } from "./ThreadTitle";
+import { threadWorkLabel } from "./thread-items";
 import { setCarriedThreadTab, sidePanelTabRow, swallowNextClick } from "./thread-tab-drag";
 import { MAIN_THREAD_ID, type ThreadHeaderProps, type ThreadItem } from "./thread-types";
 
@@ -60,6 +61,7 @@ function ThreadTab(props: {
   onRename: () => void;
   renaming: boolean;
   first: boolean;
+  labelled: boolean;
 }) {
   const { t, format } = useText();
   const focusedKey = useSlidingTabsFocusedKey();
@@ -145,6 +147,17 @@ function ThreadTab(props: {
         <span class="sr-only">{t("conversation.threads.archived")}</span>
       </Show>
       <ThreadTitle class="agent-threads-tab-title" title={tabTitle()} naming={props.thread.naming} />
+      <Show when={props.labelled && threadWorkLabel(props.thread)}>
+        {(label) => (
+          <span
+            class="agent-threads-tab-label"
+            data-kind={props.thread.status.kind}
+            aria-hidden={props.thread.status.kind === "idle" ? undefined : "true"}
+          >
+            {t(label())}
+          </span>
+        )}
+      </Show>
       <ThreadStatusText status={props.thread.status} unread={props.thread.unread} />
     </SlidingTabs.Trigger>
   );
@@ -637,6 +650,7 @@ export function ThreadTabs(props: ThreadHeaderProps) {
                   <ThreadTab
                     thread={thread()}
                     first={props.tabs[0]?.id === thread().id}
+                    labelled={props.frontPageEnabled === true}
                     icon={props.tabIcon}
                     menuOpen={isMenuTarget(thread().id)}
                     onClose={() => closeTab(thread().id)}

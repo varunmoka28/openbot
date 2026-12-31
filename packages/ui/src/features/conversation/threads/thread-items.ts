@@ -1,4 +1,5 @@
 import type { AgentTask } from "@openbot/contracts/ipc";
+import type { AppTextKey } from "@openbot/i18n";
 import { isAgentTaskListed } from "@openbot/team-client/agent-tasks";
 import type { SidebarWaitReason } from "@openbot/ui/features/sidebar/sidebar-types";
 import { DRAFT_THREAD_ID, MAIN_THREAD_ID, type ThreadItem, type ThreadStatus } from "./thread-types";
@@ -8,6 +9,24 @@ export function agentTaskThreadStatus(task: AgentTask, waitsFor: SidebarWaitReas
   if (task.state === "queued") return { kind: "queued" };
   if (task.outcome === "failed") return { kind: "failed" };
   return task.awaitedReplies?.length ? { kind: "awaiting" } : { kind: "idle" };
+}
+
+const LABEL_KEYS = {
+  working: "conversation.tasks.section.working",
+  waiting: "conversation.tasks.section.needsYou",
+  failed: "remoteDesktop.setup.state.blocked",
+  queued: "conversation.tasks.section.waiting",
+  awaiting: "conversation.tasks.section.waiting",
+  idle: "common.done",
+} as const satisfies Record<ThreadStatus["kind"], AppTextKey>;
+
+/** The short work state that a tab shows as words. */
+export function threadWorkLabel(
+  thread: ThreadItem,
+): (typeof LABEL_KEYS)[keyof typeof LABEL_KEYS] | "conversation.tasks.state.interrupted" | undefined {
+  if (thread.kind !== "side") return undefined;
+  if (thread.status.kind === "idle" && thread.stopped) return "conversation.tasks.state.interrupted";
+  return LABEL_KEYS[thread.status.kind];
 }
 
 export function sideThreadItem(
@@ -23,6 +42,7 @@ export function sideThreadItem(
     status: agentTaskThreadStatus(task, waitsFor),
   };
   if (unread !== undefined) item.unread = unread;
+  if (task.state === "idle" && task.outcome === "interrupted") item.stopped = true;
   if (task.naming === true) item.naming = true;
   if (task.liveMeeting) item.liveMeeting = true;
   return item;
