@@ -23,6 +23,9 @@ export interface ConversationHeaderProps {
   remoteControl?: ConversationHeaderRemoteControl | undefined;
   pinnedMessages?: PinnedMessagesProps | undefined;
   threads?: JSX.Element | undefined;
+  leadingTab?: JSX.Element | undefined;
+  threadPreview?: JSX.Element | undefined;
+  goldTitle?: boolean | undefined;
   titleSelected?: boolean | undefined;
 }
 
@@ -236,6 +239,7 @@ export function ConversationHeader(props: ConversationHeaderProps) {
   return (
     <header ref={header} class="window-drag conversation-header">
       <div class="conversation-heading-group">
+        {props.leadingTab}
         <Show when={props.agent} fallback={props.title}>
           {(agent) => (
             <Button
@@ -243,6 +247,8 @@ export function ConversationHeader(props: ConversationHeaderProps) {
               size="sm"
               type="button"
               class="conversation-title no-drag"
+              data-front-gold={props.goldTitle || undefined}
+              aria-current={props.goldTitle && props.titleSelected ? "page" : undefined}
               data-tab={titleTab()}
               data-selected={titleSelected()}
               aria-label={props.onOpenChat ? t("conversation.header.mainChat") : t("conversation.header.settings")}
@@ -305,6 +311,7 @@ export function ConversationHeader(props: ConversationHeaderProps) {
         </Show>
         <Show when={props.pinnedMessages}>{(pins) => <PinnedMessages {...pins()} />}</Show>
       </div>
+      {props.threadPreview}
       <Show when={(props.agent || props.title) && titleTab() !== undefined}>
         <TabShape
           selected='.conversation-title[data-tab][data-selected], .agent-threads-tab[aria-selected="true"], .agent-threads-switcher'

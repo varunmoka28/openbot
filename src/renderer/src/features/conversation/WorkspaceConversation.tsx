@@ -1,3 +1,4 @@
+import { createFrontPageSource } from "./front-page-source";
 import { type AgentProviderId, isKeyOnlyProvider, isKnownAgentProvider } from "@openbot/contracts/agent-providers";
 import {
   type AgentModelChoice,
@@ -88,6 +89,7 @@ import { trackUsageLimitShown, usageLimitAskFrom, usageLimitWaitFrom } from "./u
 export function WorkspaceConversation(props: { account: () => CentralAuthUser }) {
   const scopeIsCurrent = createScopeGuard();
   const serverScope = useServerScope();
+  const frontPage = createFrontPageSource(() => props.account().id);
   const platform = usePlatform();
   const connectors = useConnectors();
   const { servers, serversLoaded, activeServer, activeServerSupportsCapability, hostStatus } = useServers();
@@ -721,6 +723,7 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
         globalOverlayOpen={appLinks.overlayOpen()}
         settingsRequest={agents.settingsRequest()}
         messageFocusRequest={messageFocusRequest()}
+        frontPage={frontPage}
         onSelectAgent={selectAgent}
         agentWaits={agentWaits()}
         teammateThreads={shownTeammateThreads()}

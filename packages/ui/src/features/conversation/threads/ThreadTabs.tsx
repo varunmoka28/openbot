@@ -1,3 +1,4 @@
+import { useTabsContext } from "@kobalte/core/tabs";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
 import { sourceTextValues } from "@openbot/i18n";
 import { Archive, ContextMenu, Input, SlidingTabs, X } from "@openbot/ui";
@@ -44,6 +45,13 @@ function renamable(props: ThreadHeaderProps, thread: ThreadItem | undefined): bo
   return thread?.kind === "side" && props.onRename !== undefined;
 }
 
+// Keep the spot illustration with the thread when tabs move.
+function illustration(id: string): number {
+  let index = 0;
+  for (const letter of id) index = (index * 31 + letter.charCodeAt(0)) % 5;
+  return index;
+}
+
 function ThreadTab(props: {
   thread: ThreadItem;
   icon: ((id: string) => JSX.Element) | undefined;
@@ -52,8 +60,15 @@ function ThreadTab(props: {
   onMove: (step: -1 | 1) => void;
   onRename: () => void;
   renaming: boolean;
+  first: boolean;
 }) {
   const { t, format } = useText();
+  const tabs = useTabsContext();
+  // The main chat's key is hidden and disabled, so the first tab takes its place in the Tab order.
+  const tabStop = () => {
+    const focused = tabs.listState().selectionManager().focusedKey();
+    return focused === props.thread.id || (props.first && (focused == null || focused === MAIN_THREAD_ID)) ? 0 : -1;
+  };
   const tabTitle = () => {
     const title = props.thread.title;
     const time = sourceTextValues(title, "status.agent.meetThreadTitle")?.time;
@@ -73,8 +88,10 @@ function ThreadTab(props: {
   return (
     <SlidingTabs.Trigger
       value={props.thread.id}
+      tabindex={tabStop()}
       class="agent-threads-tab no-drag"
       data-thread-id={props.thread.id}
+      data-front-art={illustration(props.thread.id)}
       data-attention={threadAttention(props.thread.status)}
       data-menu-open={menuMark()}
       data-renaming={renameMark()}
@@ -272,7 +289,7 @@ export function ThreadTabs(props: ThreadHeaderProps) {
     const keepFocus = (event: FocusEvent) => {
       if (performance.now() - keyAt > 500) return;
       if (event.target instanceof Node && element.contains(event.target)) return;
-      if (event.target instanceof Element && event.target.closest(".agent-threads-rename")) return;
+      if (event.target instanceof Element && event.target.closest(".agent-threads-rename, .front-page-strip")) return;
       focusSelected();
     };
     const onPointer = () => {
@@ -571,6 +588,7 @@ export function ThreadTabs(props: ThreadHeaderProps) {
   const targetId = () => target()?.id ?? props.activeId;
   const canRename = () => renamable(props, target());
   const isMenuTarget = (id: string) => menuOpen() && menuTarget() === id;
+  const activation = (): "manual" | "automatic" => props.frontPageEnabled ? "manual" : "automatic";
   const openChosen = (id: string) => {
     if (choosing) props.onOpen(id);
   };
@@ -591,7 +609,7 @@ export function ThreadTabs(props: ThreadHeaderProps) {
           onContextMenu={pickTarget}
           onPointerDown={pickTouchTarget}
         >
-          <SlidingTabs.Root class="agent-threads-tabs-root" value={props.activeId} onChange={openChosen}>
+          <SlidingTabs.Root class="agent-threads-tabs-root" activationMode={activation()} value={props.activeId} onChange={openChosen}>
             <SlidingTabs.List
               ref={list}
               class="agent-threads-tabs"
@@ -614,6 +632,7 @@ export function ThreadTabs(props: ThreadHeaderProps) {
                 {(thread) => (
                   <ThreadTab
                     thread={thread()}
+                    first={props.tabs[0]?.id === thread().id}
                     icon={props.tabIcon}
                     menuOpen={isMenuTarget(thread().id)}
                     onClose={() => closeTab(thread().id)}

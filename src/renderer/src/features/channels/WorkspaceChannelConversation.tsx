@@ -1,3 +1,4 @@
+import { createFrontPageSource } from "../conversation/front-page-source";
 import type { AgentStatus, BrowserTakeoverRequest, CentralAuthUser } from "@openbot/contracts/ipc";
 import { createMemo, Show, untrack } from "solid-js";
 import { useNavigation } from "../../navigation";
@@ -139,6 +140,7 @@ function DesktopChannelConversation(props: {
   const channels = useChannels();
   const platform = usePlatform();
   const device = () => platform.appInfo()?.platform;
+  const frontPage = createFrontPageSource(() => props.account().id);
   const scope = useServerScope();
   const connectors = useConnectors();
   const { selectAgent, canOpenAgent, messageFocusRequest } = useNavigation();
@@ -232,6 +234,7 @@ function DesktopChannelConversation(props: {
       globalOverlayOpen={appLinks.overlayOpen()}
       settingsRequest={view.settingsRequest()}
       messageFocusRequest={messageFocusRequest()}
+      frontPage={frontPage}
       onSelectAgent={selectAgent}
       onUpdateAgent={updateAgent}
       onSetAgentAvatar={setAgentAvatar}

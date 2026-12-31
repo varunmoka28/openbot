@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/conversation";
 
 export const messages = {
+  "conversation.frontPage.enable": "Включить Front Page с {name} в роли GCT-Master",
+  "conversation.frontPage.disable": "Выключить Front Page",
+  "conversation.frontPage.preview": "Предпросмотр ветки",
+  "conversation.frontPage.current": "Текущая ветка",
+  "conversation.frontPage.switch": "Перейти",
+  "conversation.frontPage.switchTo": "Перейти в {title}",
+  "conversation.frontPage.idle": "Нет задач",
   "conversation.globalSearch.title": "Поиск в OpenBot",
   "conversation.globalSearch.filter": "Отфильтровать результаты",
   "conversation.globalSearch.tab.all": "Все",

@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/conversation";
 
 export const messages = {
+  "conversation.frontPage.enable": "Attiva Front Page con {name} come GCT-Master",
+  "conversation.frontPage.disable": "Disattiva Front Page",
+  "conversation.frontPage.preview": "Anteprima del thread",
+  "conversation.frontPage.current": "Thread attuale",
+  "conversation.frontPage.switch": "Apri",
+  "conversation.frontPage.switchTo": "Apri {title}",
+  "conversation.frontPage.idle": "Inattivo",
   "conversation.globalSearch.title": "Ricerca in OpenBot",
   "conversation.globalSearch.filter": "Filtra risultati",
   "conversation.globalSearch.tab.all": "Tutto",

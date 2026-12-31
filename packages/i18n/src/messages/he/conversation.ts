@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/conversation";
 
 export const messages = {
+  "conversation.frontPage.enable": "הפעלת Front Page עם {name} בתפקיד GCT-Master",
+  "conversation.frontPage.disable": "כיבוי Front Page",
+  "conversation.frontPage.preview": "תצוגה מקדימה של השרשור",
+  "conversation.frontPage.current": "השרשור הנוכחי",
+  "conversation.frontPage.switch": "מעבר",
+  "conversation.frontPage.switchTo": "מעבר אל {title}",
+  "conversation.frontPage.idle": "לא פעיל",
   "conversation.globalSearch.title": "חיפוש ב-OpenBot",
   "conversation.globalSearch.filter": "סינון תוצאות",
   "conversation.globalSearch.tab.all": "הכול",

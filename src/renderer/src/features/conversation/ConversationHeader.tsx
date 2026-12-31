@@ -16,6 +16,7 @@ import { DRAFT_THREAD_ID, MAIN_THREAD_ID } from "@openbot/ui/features/conversati
 import { Show } from "solid-js";
 import { actionToast } from "../../action-toast";
 import { useConversationViewScope } from "./conversation-scope";
+import { createFrontPageHeader } from "./FrontPageHeader";
 import { createThreadModelPicker } from "./thread-model-picker";
 
 const loadAgentSettingsPanel = () => import("./AgentSettingsPanel");
@@ -53,8 +54,10 @@ export function ConversationHeader() {
     moveThreadToPanel,
     startNewThread,
   } = useConversationViewScope();
+  const frontPage = createFrontPageHeader(props);
   const runningThreads = () => props.threads?.running ?? 0;
   const openMainChat = () => {
+    if (frontPage.enabled()) return frontPage.openTitle;
     const header = props.threads?.header;
     return header && !mainShown() ? () => header.onOpen(MAIN_THREAD_ID) : undefined;
   };
@@ -187,6 +190,9 @@ export function ConversationHeader() {
   return (
     <SharedConversationHeader
       agent={props.agent}
+      leadingTab={frontPage.leading()}
+      goldTitle={frontPage.enabled() && frontPage.same()}
+      threadPreview={frontPage.strip()}
       title={
         channel ? (
           <channel.HeaderTitle
@@ -249,6 +255,9 @@ export function ConversationHeader() {
           {(threads) => (
             <ThreadHeader
               {...threads().header}
+              frontPageEnabled={frontPage.enabled()}
+              frontPageSetting={frontPage.setting()}
+              frontPageSettingsAction={() => setActiveRightPanel("settings")}
               besideIds={activeRightPanel() === "thread" ? threads().side.tabs.map((thread) => thread.id) : undefined}
               onNew={startNewThread}
               onMoveToSide={moveThreadToPanel}

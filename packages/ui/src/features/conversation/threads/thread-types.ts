@@ -49,6 +49,9 @@ export interface FinishedThreadArchive {
 }
 
 export interface ThreadHeaderProps {
+  frontPageSettingsAction?: (() => void) | undefined;
+  frontPageEnabled?: boolean | undefined;
+  frontPageSetting?: { label: string; toggle: () => void } | undefined;
   threads: readonly ThreadItem[];
   tabs: readonly ThreadItem[];
   besideIds?: readonly string[] | undefined;

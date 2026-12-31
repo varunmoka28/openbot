@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/conversation";
 
 export const messages = {
+  "conversation.frontPage.enable": "{name}을(를) GCT-Master로 지정하고 Front Page 켜기",
+  "conversation.frontPage.disable": "Front Page 끄기",
+  "conversation.frontPage.preview": "스레드 미리 보기",
+  "conversation.frontPage.current": "현재 스레드",
+  "conversation.frontPage.switch": "전환",
+  "conversation.frontPage.switchTo": "{title}(으)로 전환",
+  "conversation.frontPage.idle": "대기 중",
   "conversation.globalSearch.title": "OpenBot 검색",
   "conversation.globalSearch.filter": "결과 필터",
   "conversation.globalSearch.tab.all": "전체",

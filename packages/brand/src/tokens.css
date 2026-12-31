@@ -115,6 +115,11 @@
   --openbot-spreadsheet-tab-active: #d3e3fd;
   --openbot-spreadsheet-danger-text: #c0141d;
 
+  --openbot-front-page-stock: #fbf4e3;
+  --openbot-front-page-ink: #24211d;
+  --openbot-front-page-red: #b6381d;
+  --openbot-front-page-gold: #ffda83;
+  --openbot-front-page-bar: #272522;
   --openbot-paper: #f0f0f0;
   --openbot-paper-text: #141414;
   --openbot-paper-text-muted: rgba(20, 20, 20, 0.52);

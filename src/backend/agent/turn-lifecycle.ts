@@ -4739,15 +4739,20 @@ export class TurnLifecycle {
       case PLAN_UPDATED_METHOD: {
         if (!threadId || !agentId) return;
         const turnId = getString(params, "turnId");
+        if (!turnId) return;
+        const running = this.#runningTurns.get(turnId);
+        if (!running || running.agentId !== agentId || running.client !== source || running.threadId !== threadId) return;
         const plan = planFromNotification(params);
-        if (!turnId || !this.#runningTurns.has(turnId)) return;
         if (plan) {
           this.#turnPlanMarks.delete(turnId);
           this.#applyPlan(agentId, threadId, turnId, plan);
         } else if (isRecord(params) && Array.isArray(params.plan)) {
           this.#turnPlanMarks.set(turnId, "cleared");
           this.#clearPlan(agentId, threadId, turnId);
-        } else if (isRecord(params) && params.untracked === true) this.#turnPlanMarks.set(turnId, "untracked");
+        } else if (isRecord(params) && params.untracked === true) {
+          this.#turnPlanMarks.set(turnId, "untracked");
+          this.#withdrawPlanLine(this.#conversation.ensureSnapshot(agentId, threadId), turnId);
+        }
         return;
       }
       case SUBAGENTS_UPDATED_METHOD: {
@@ -9103,11 +9108,14 @@ export class TurnLifecycle {
     const index = snapshot.messages.findIndex((candidate) => candidate.id === id);
     const existing = index >= 0 ? snapshot.messages[index] : undefined;
     const previousStep = conversationPlanStep(existing?.plan);
+    const current = plan.steps.find((step) => step.status === "inProgress");
+    const line = current && redactText(this.#hooks.redactMcp(current.activeText || current.text))
+      .replace(/\s+/gu, " ").trim().slice(0, 180);
     const message: ConversationMessage = {
       ...(existing ?? newAssistantMessage(id, turnId)),
       itemType: CONVERSATION_PLAN_ITEM_TYPE,
       text: conversationPlanText(plan),
-      plan,
+      plan: line ? { ...plan, currentTaskLine: line } : plan,
       status: "streaming",
     };
     if (index >= 0) snapshot.messages[index] = message;
@@ -9609,11 +9617,22 @@ export class TurnLifecycle {
     if (subagents) this.#applyCodexRows(parent, current, subagents);
   }
 
+  #withdrawPlanLine(snapshot: ConversationSnapshot, turnId: string): void {
+    const previous = snapshot.messages.find((item) => item.id === `${turnId}:plan`);
+    if (!previous?.plan?.currentTaskLine) return;
+    const { currentTaskLine: _line, ...cleared } = previous.plan;
+    previous.plan = cleared;
+    this.#conversation.emitConversation(snapshot);
+  }
+
   #clearPlan(agentId: string, threadId: string, turnId: string): void {
     const snapshot = this.#conversation.ensureSnapshot(agentId, threadId);
     const index = snapshot.messages.findIndex((candidate) => candidate.id === `${turnId}:plan`);
     if (index < 0) return;
-    snapshot.messages.splice(index, 1);
+    // Channel history keeps captured rows. Withdraw the headline before removing its source.
+    this.#withdrawPlanLine(snapshot, turnId);
+    const removed = snapshot.messages.findIndex((item) => item.id === `${turnId}:plan`);
+    if (removed >= 0) snapshot.messages.splice(removed, 1);
     this.#itemTurns.delete(`${turnId}:plan`);
     this.#conversation.emitConversation(snapshot);
   }

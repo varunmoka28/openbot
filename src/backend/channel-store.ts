@@ -1521,6 +1521,19 @@ export class ChannelStore {
     return page.olderCursor === null ? page : { ...page, ...this.olderExtent(channelId, page.olderCursor) };
   }
 
+  #withRunningTurns(channelId: string, tasks: ChannelTask[]): ChannelTask[] {
+    if (!tasks.some((task) => task.state === "running")) return tasks;
+    const assignments = this.assignmentsInStates(channelId, ["running"]);
+    return tasks.map((task) => {
+      if (task.state !== "running" || !task.ownerAgentId) return task;
+      const matches = assignments.filter((item) =>
+        item.taskId === task.id && item.agentId === task.ownerAgentId && item.taskRevision === task.revision
+      );
+      const turnId = matches.length === 1 && matches[0]?.turnId;
+      return turnId ? { ...task, activeTurnId: turnId } : task;
+    });
+  }
+
   shownPage(channelId: string, before?: number): ChannelPage {
     const page = this.pageWithoutTasks(channelId, before);
     const tasks =
@@ -1528,7 +1541,7 @@ export class ChannelStore {
         ? this.#newestPageTasks(channelId, page.messages)
         : this.#shownTasks(channelId, page.messages);
     const extent = page.olderCursor === null ? {} : this.olderExtent(channelId, page.olderCursor);
-    return { ...page, tasks, ...extent };
+    return { ...page, tasks: this.#withRunningTurns(channelId, tasks), ...extent };
   }
 
   #newestPageTasks(channelId: string, messages: readonly ChannelMessage[]): ChannelTask[] {
@@ -1654,7 +1667,7 @@ export class ChannelStore {
   }
 
   pageWithoutExtent(channelId: string, before?: number, limit = 100): ChannelPage {
-    return { ...this.pageWithoutTasks(channelId, before, limit), tasks: this.tasks(channelId) };
+    return { ...this.pageWithoutTasks(channelId, before, limit), tasks: this.#withRunningTurns(channelId, this.tasks(channelId)) };
   }
 
   latestMetaWindow(
@@ -1749,7 +1762,7 @@ export class ChannelStore {
     const newest = kept[0];
     return {
       channel: this.get(channelId),
-      tasks: this.tasks(channelId),
+      tasks: this.#withRunningTurns(channelId, this.tasks(channelId)),
       olderCursor: hasOlder && oldest ? requiredNumberColumn(oldest, "sequence") : null,
       throughSequence: newest ? requiredNumberColumn(newest, "sequence") : 0,
       messageBytes,

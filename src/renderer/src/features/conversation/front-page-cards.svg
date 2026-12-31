@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" stroke-linecap="round" stroke-linejoin="round"><g id="ink1">
+ 
+ <g id="i1-left" stroke="#28222b"><g transform="rotate(-29 50 80)">
+  <path class="ink-main" stroke-width="4.5" fill="#65acff" d="M39 22 Q50 21 61 22 Q66 22.5 66 28 Q67 46 66 68 Q65.5 73 60 73 Q50 74 40 73 Q35 72.5 34.5 67 Q34 46 34.5 28 Q35 22.5 39 22Z" />
+ </g></g>
+ <g id="i1-right" stroke="#28222b"><g transform="rotate(29 50 80)">
+  <path class="ink-main" stroke-width="4.5" fill="#45d5ad" d="M39 22 Q50 21 61 22 Q66 22.5 66 28 Q67 46 66 68 Q65.5 73 60 73 Q50 74 40 73 Q35 72.5 34.5 67 Q34 46 34.5 28 Q35 22.5 39 22Z" />
+ </g></g>
+ <g id="i1-front" stroke="#28222b">
+  <path class="ink-main" stroke-width="4.8" fill="#fffaf0" d="M35 36 Q50 35 65 36 Q69 36.5 69 41 Q70 60 69 80 Q68.5 84 64 84 Q50 85 36 84 Q31.5 83.5 31 79 Q30 60 31 41 Q31.5 36.5 35 36Z" />
+  <path stroke-width="3.6" fill="#ff624a" d="M38.5 43 Q50 42 61.5 43 L61.5 50 Q50 51 38.5 50Z" />
+  <path fill="none" stroke-width="6.4" d="M42 63 h.2 M58 63 h.2" />
+  <path fill="none" stroke-width="3.8" d="M43 71 Q50 78 57 71" />
+ </g>
+</g></svg>

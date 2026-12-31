@@ -2,6 +2,13 @@ import type { PartialTranslation } from "../../message";
 import type { messages as source } from "../en/conversation";
 
 export const messages = {
+  "conversation.frontPage.enable": "เปิด Front Page โดยใช้ {name} เป็น GCT-Master",
+  "conversation.frontPage.disable": "ปิด Front Page",
+  "conversation.frontPage.preview": "ตัวอย่างเธรด",
+  "conversation.frontPage.current": "เธรดปัจจุบัน",
+  "conversation.frontPage.switch": "สลับ",
+  "conversation.frontPage.switchTo": "สลับไปที่ {title}",
+  "conversation.frontPage.idle": "ว่าง",
   "conversation.globalSearch.title": "ค้นหาใน OpenBot",
   "conversation.globalSearch.filter": "กรองผลลัพธ์",
   "conversation.globalSearch.tab.all": "ทั้งหมด",

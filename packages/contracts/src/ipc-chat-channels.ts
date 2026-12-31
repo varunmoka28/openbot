@@ -172,6 +172,8 @@ export interface ChannelHistoryScope {
 export type ChannelTaskState = "queued" | "running" | "waiting" | "paused" | "completed" | "failed" | "cancelled";
 
 export interface ChannelTask {
+  /** Read-side projection of the running assignment at this task revision. */
+  activeTurnId?: string;
   retry?: ChannelRetry | undefined;
   id: string;
   channelId: string;
@@ -463,6 +465,7 @@ export function isChannelTask(value: unknown): value is ChannelTask {
     isIdentifier(value.id) &&
     isIdentifier(value.channelId) &&
     isIdentifier(value.rootTaskId) &&
+    (value.activeTurnId === undefined || isIdentifier(value.activeTurnId)) &&
     (value.parentTaskId === null || isIdentifier(value.parentTaskId)) &&
     (value.ownerAgentId === null || isIdentifier(value.ownerAgentId)) &&
     isIdentifier(value.requestMessageId) &&

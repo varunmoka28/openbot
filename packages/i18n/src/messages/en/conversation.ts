@@ -1,6 +1,13 @@
 import { defineMessages } from "../../message";
 
 export const messages = defineMessages("conversation", {
+  "conversation.frontPage.enable": "Enable Front Page with {name} as GCT-Master",
+  "conversation.frontPage.disable": "Turn off Front Page",
+  "conversation.frontPage.preview": "Thread preview",
+  "conversation.frontPage.current": "Current thread",
+  "conversation.frontPage.switch": "Switch",
+  "conversation.frontPage.switchTo": "Switch to {title}",
+  "conversation.frontPage.idle": "Idle",
   "conversation.globalSearch.title": "Search OpenBot",
   "conversation.globalSearch.filter": "Filter results",
   "conversation.globalSearch.tab.all": "All",
