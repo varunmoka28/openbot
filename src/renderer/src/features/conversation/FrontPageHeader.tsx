@@ -2,6 +2,7 @@ import { threadWorkLabel } from "@openbot/ui/features/conversation/threads/threa
 import { MAIN_THREAD_ID } from "@openbot/ui/features/conversation/threads/thread-types";
 import { useText } from "@openbot/ui/text";
 import { Show } from "solid-js";
+import { channelWorkLabel } from "../channels/channel-threads";
 import type { ConversationProps } from "./conversation-types";
 import { type FrontPageDestination, FrontPageStrip } from "./FrontPageStrip";
 
@@ -81,9 +82,7 @@ export function createFrontPageHeader(props: ConversationProps) {
         ? t(threadWorkLabel(item) ?? "conversation.frontPage.idle")
         : data.needsUser(channel?.threads ?? [])
           ? t("conversation.tasks.section.needsYou")
-          : channel?.activeTasks
-            ? t("conversation.tasks.section.working")
-            : t("conversation.frontPage.idle"),
+          : t(channel ? channelWorkLabel(channel) : "conversation.frontPage.idle"),
       current: header.activeId === tabId,
       brief: !group && agentId ? () => data.taskBrief(agentId, id) : undefined,
       watchKey: group ? String(channelWorking ?? 0) : (task?.activeTurnId ?? ""),

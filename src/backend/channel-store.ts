@@ -113,8 +113,13 @@ const OLDER_EXTENT_FROM_START_SQL = `SELECT COUNT(*) AS older_count,
      WHERE channel_id = ? AND ${SHOWN_MESSAGE_SQL} ORDER BY sequence LIMIT 1) AS oldest_at
   FROM projection_channel_messages WHERE channel_id = ? AND sequence < ? AND ${SHOWN_MESSAGE_SQL}`;
 
+/** The error of a subtask that a changed request replaced. */
+export const PARENT_REQUEST_CHANGED = "The parent request changed.";
+
 const TASK_COUNTS_COLUMNS_SQL = `COALESCE(SUM(json_extract(task_json, '$.state') = 'running'), 0) AS running,
     COALESCE(SUM(json_extract(task_json, '$.state') IN ('queued', 'waiting', 'running')), 0) AS open,
+    COALESCE(SUM(json_extract(task_json, '$.state') = 'paused'
+      AND json_extract(task_json, '$.error') IS NOT '${PARENT_REQUEST_CHANGED}'), 0) AS paused,
     json_group_array(json_object(
       'agentId', json_extract(task_json, '$.ownerAgentId'), 'at', json_extract(task_json, '$.unexpectedStop.at')
     )) FILTER (WHERE json_extract(task_json, '$.state') = 'paused'
@@ -173,6 +178,7 @@ const TASK_COUNTS_ALL_WITHOUT_AGENTS_SQL = `SELECT channel_id, ${TASK_COUNTS_COL
 interface TaskCounts {
   running: number;
   open: number;
+  paused: number;
   stoppedWork: ChannelStoppedWork[];
   failedWork: ChannelStoppedWork[];
 }
@@ -180,6 +186,7 @@ interface TaskCounts {
 const EMPTY_TASK_COUNTS: TaskCounts = {
   running: 0,
   open: 0,
+  paused: 0,
   stoppedWork: [],
   failedWork: [],
 };
@@ -188,10 +195,12 @@ function taskCountsFromRow(row: DynamicRecord | null | undefined): TaskCounts {
   if (!row) return EMPTY_TASK_COUNTS;
   const running = Number(row.running ?? 0);
   const open = Number(row.open ?? 0);
+  const paused = Number(row.paused ?? 0);
   const stoppedWork = stoppedWorkOf(row.stopped);
   const failedWork = stoppedWorkOf(row.failed);
-  if (running === 0 && open === 0 && stoppedWork.length === 0 && failedWork.length === 0) return EMPTY_TASK_COUNTS;
-  return { running, open, stoppedWork, failedWork };
+  if (running === 0 && open === 0 && paused === 0 && stoppedWork.length === 0 && failedWork.length === 0)
+    return EMPTY_TASK_COUNTS;
+  return { running, open, paused, stoppedWork, failedWork };
 }
 
 function stoppedWorkOf(stopped: unknown): ChannelStoppedWork[] {
@@ -1016,6 +1025,7 @@ export class ChannelStore {
         unreadCount: unreadCountsByChannel.get(channel.id) ?? 0,
         activeTasks: tasks.running,
         openTasks: tasks.open,
+        ...(tasks.paused ? { pausedTasks: tasks.paused } : {}),
         ...(tasks.stoppedWork.length ? { stoppedWork: tasks.stoppedWork } : {}),
         ...(tasks.failedWork.length ? { failedWork: tasks.failedWork } : {}),
         lastMessage: latest ? channelPreview(latest, names) : null,
@@ -1145,6 +1155,7 @@ export class ChannelStore {
         unreadCount: unreadCountsByChannel.get(channel.id) ?? 0,
         activeTasks: tasks.running,
         openTasks: tasks.open,
+        ...(tasks.paused ? { pausedTasks: tasks.paused } : {}),
         ...(tasks.stoppedWork.length ? { stoppedWork: tasks.stoppedWork } : {}),
         ...(tasks.failedWork.length ? { failedWork: tasks.failedWork } : {}),
         lastMessage: latest ? channelPreview(latest, names) : null,
@@ -1526,11 +1537,10 @@ export class ChannelStore {
     const assignments = this.assignmentsInStates(channelId, ["running"]);
     return tasks.map((task) => {
       if (task.state !== "running" || !task.ownerAgentId) return task;
-      const matches = assignments.filter((item) =>
-        item.taskId === task.id && item.agentId === task.ownerAgentId && item.taskRevision === task.revision
+      const matches = assignments.filter(
+        (item) => item.taskId === task.id && item.agentId === task.ownerAgentId && item.taskRevision === task.revision,
       );
-      const turnId = matches.length === 1 && matches[0]?.turnId;
-      return turnId ? { ...task, activeTurnId: turnId } : task;
+      return { ...task, activeTurnId: (matches.length === 1 && matches[0]?.turnId) || null };
     });
   }
 
@@ -1667,7 +1677,10 @@ export class ChannelStore {
   }
 
   pageWithoutExtent(channelId: string, before?: number, limit = 100): ChannelPage {
-    return { ...this.pageWithoutTasks(channelId, before, limit), tasks: this.#withRunningTurns(channelId, this.tasks(channelId)) };
+    return {
+      ...this.pageWithoutTasks(channelId, before, limit),
+      tasks: this.#withRunningTurns(channelId, this.tasks(channelId)),
+    };
   }
 
   latestMetaWindow(

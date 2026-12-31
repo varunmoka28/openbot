@@ -1,8 +1,10 @@
 import type { AgentTask, ConversationMessage } from "@openbot/contracts/ipc";
+import { withChannelStoppedWork } from "@openbot/contracts/team-protocol/channel-stopped-work-v1";
+import { CHANNEL_ROUTES } from "@openbot/contracts/team-protocol/channels-v1";
 import { sideThreadItem, threadWorkLabel } from "@openbot/ui/features/conversation/threads/thread-items";
 import { describe, expect, it, vi } from "vitest";
-import { threadStatus } from "../channels/channel-threads";
-import { frontPageBrief } from "./front-page-brief";
+import { channelWorkLabel, threadItem, threadStatus } from "../channels/channel-threads";
+import { frontPageBrief, openTurn } from "./front-page-brief";
 import { pacedRead } from "./front-page-reads";
 
 const row = (value: Partial<ConversationMessage>): ConversationMessage => ({
@@ -107,6 +109,36 @@ describe("channel thread status", () => {
     expect(threadStatus(thread, waits).kind).toBe("idle");
     expect(threadStatus({ ...thread, failedWork }, waits).kind).toBe("failed");
     expect(threadStatus({ ...thread, failedWork, activeTasks: 1 }, waits).kind).toBe("working");
+  });
+  it("shows paused work as stopped", () => {
+    expect(threadWorkLabel(threadItem(thread, waits))).toBe("common.done");
+    expect(threadWorkLabel(threadItem({ ...thread, pausedTasks: 1 }, waits))).toBe(
+      "conversation.tasks.state.interrupted",
+    );
+  });
+  it("shows failed and paused main work on the channel title", () => {
+    const channel = { activeTasks: 0, openTasks: 0 };
+    expect(channelWorkLabel(channel)).toBe("conversation.frontPage.idle");
+    expect(channelWorkLabel({ ...channel, failedWork })).toBe("remoteDesktop.setup.state.blocked");
+    expect(channelWorkLabel({ ...channel, pausedTasks: 1 })).toBe("conversation.tasks.state.interrupted");
+    expect(channelWorkLabel({ ...channel, failedWork, activeTasks: 1 })).toBe("conversation.tasks.section.working");
+  });
+});
+
+describe("openTurn", () => {
+  it("gets the running turn from remote servers", () => {
+    const sent = (activeTurnId?: string | null) =>
+      withChannelStoppedWork(CHANNEL_ROUTES.read, { tasks: [{ id: "a" }] }, { tasks: [{ id: "a", activeTurnId }] });
+    expect(sent("t2")).toEqual({ tasks: [{ id: "a", activeTurnId: "t2" }] });
+    expect(sent(null)).toEqual({ tasks: [{ id: "a", activeTurnId: null }] });
+    expect(sent()).toEqual({ tasks: [{ id: "a" }] });
+  });
+  it("names the turn of a remote task only while that turn runs", () => {
+    expect(openTurn(note)).toBe("t2");
+    expect(openTurn(row({ status: "streaming", text: "Hi" }))).toBe("t2");
+    expect(openTurn(reply)).toBeNull();
+    expect(openTurn({ ...note, status: "interrupted" })).toBeNull();
+    expect(openTurn({ ...note, status: "failed" })).toBeNull();
   });
 });
 

@@ -26,6 +26,12 @@ function endedWork(value: unknown): TeamProtocolV2Json {
   return value.map(stop);
 }
 
+function pausedCount(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
+    throw new Error("Invalid channel paused tasks.");
+  return value;
+}
+
 function withStoppedWork(projected: TeamProtocolV2Json[], source: unknown): TeamProtocolV2Json[] {
   if (!isValueArray(source)) return projected;
   return projected.map((summary, index) => {
@@ -35,7 +41,20 @@ function withStoppedWork(projected: TeamProtocolV2Json[], source: unknown): Team
       ...summary,
       ...(original.stoppedWork === undefined ? {} : { stoppedWork: endedWork(original.stoppedWork) }),
       ...(original.failedWork === undefined ? {} : { failedWork: endedWork(original.failedWork) }),
+      ...(original.pausedTasks === undefined ? {} : { pausedTasks: pausedCount(original.pausedTasks) }),
     };
+  });
+}
+
+function withActiveTurns(projected: TeamProtocolV2Json[], source: unknown): TeamProtocolV2Json[] {
+  if (!isValueArray(source)) return projected;
+  return projected.map((task, index) => {
+    const original = source[index];
+    if (!isDynamicRecord(task) || !isDynamicRecord(original) || original.activeTurnId === undefined) return task;
+    const turn = original.activeTurnId;
+    if (turn !== null && (!isString(turn) || !turn.length || turn.length > 128))
+      throw new Error("Invalid channel active turn.");
+    return { ...task, activeTurnId: turn };
   });
 }
 
@@ -46,6 +65,10 @@ export function withChannelStoppedWork(
 ): TeamProtocolV2Json {
   const pathname = teamRoutePathname(path);
   if (pathname === CHANNEL_ROUTES.list && Array.isArray(projected)) return withStoppedWork(projected, source);
+  if (pathname === CHANNEL_ROUTES.read && isDynamicRecord(projected) && isDynamicRecord(source))
+    return Array.isArray(projected.tasks)
+      ? { ...projected, tasks: withActiveTurns(projected.tasks, source.tasks) }
+      : projected;
   if (pathname !== CHANNEL_THREADS_ROUTES.list || !isDynamicRecord(projected) || !isDynamicRecord(source))
     return projected;
   return Array.isArray(projected.threads)

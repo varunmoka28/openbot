@@ -10,7 +10,7 @@ import { useChannels } from "../channels/channels-context";
 import { useServerScope } from "../servers/server-scope";
 import { useServers } from "../servers/servers-context";
 import { conversationPort } from "./conversation-port";
-import { type FrontPageBrief, frontPageBrief } from "./front-page-brief";
+import { type FrontPageBrief, frontPageBrief, openTurn } from "./front-page-brief";
 import { pacedRead } from "./front-page-reads";
 
 export interface FrontPageLine extends FrontPageBrief {
@@ -123,9 +123,7 @@ export function createFrontPageSource(account: () => string) {
       const own = rows.filter((item) => item.taskId === entry.id && item.author.id === live.author.id);
       const brief = frontPageBrief(
         own.map((item) => item.message),
-        // Remote servers do not send activeTurnId. A finished answer there belongs to an earlier turn.
-        entry.activeTurnId ??
-          (isAgentAnswer(live.message) && live.message.status === "completed" ? null : live.message.turnId),
+        entry.activeTurnId === undefined ? openTurn(live.message) : entry.activeTurnId,
       );
       if (brief.now || brief.waiting) return { author: live.author.name, ownerId: live.author.id, ...brief };
     }

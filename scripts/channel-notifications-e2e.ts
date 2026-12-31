@@ -732,6 +732,25 @@ try {
     changed(night.id);
     await settle();
     const afterStop = await readWire(v10);
+    const pausedCounts = [
+      channels.store.list("member", false).find((item) => item.id === night.id)?.pausedTasks,
+      decodeChannelSummaries(
+        teamSideRouteCodec(CHANNEL_ROUTES.list)?.response(
+          CHANNEL_ROUTES.list,
+          200,
+          (
+            await wire(port, {
+              capabilities: v10,
+              protocol: TEAM_PROTOCOL_V10,
+              token,
+              method: "GET",
+              path: CHANNEL_ROUTES.list,
+            })
+          ).body,
+          { channelAttention: true, channelStoppedWork: true },
+        ),
+      ).find((item) => item.id === night.id)?.pausedTasks,
+    ];
 
     const helper = await runCauseEffect(
       agentStore.createAgent({
@@ -801,6 +820,7 @@ try {
     assert.deepEqual(sent.older, { channel: undefined, thread: undefined });
     assert.equal(hidden?.stoppedWork, undefined, "A member sees a stop of a hidden agent.");
     assert.deepEqual(afterStop, { channel: undefined, thread: undefined });
+    assert.deepEqual(pausedCounts, [3, 3], "The list does not count the work that a person stopped.");
     const helperTitle = english("notification.channelTitle", { agent: helper.name, channel: pair.name });
     assert.deepEqual(contents(besideMutedStop), [[helperTitle, body]], "A muted agent's stop hid another stop.");
     assert.deepEqual(

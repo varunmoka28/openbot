@@ -14,6 +14,16 @@ export interface FrontPageBrief {
 }
 
 const LIMIT = 600;
+/**
+ * Older remote servers do not send activeTurnId, so the newest message names the turn unless that turn ended.
+ * A finished note cannot show that its turn was stopped, so a retry there can show the old note until the next one.
+ */
+export function openTurn(newest: ConversationMessage): string | null | undefined {
+  const { status, turnId } = newest;
+  const ended = status === "interrupted" || status === "failed" || (status === "completed" && isAgentAnswer(newest));
+  return ended ? null : turnId;
+}
+
 const plain = (text: string) => markdownPreviewText(markdownPreviewSource(text));
 
 export function frontPageBrief(messages: readonly ConversationMessage[], turn?: string | null): FrontPageBrief {

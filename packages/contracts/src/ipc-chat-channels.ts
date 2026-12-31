@@ -140,6 +140,7 @@ export interface ChannelSideThread {
   unreadCount: number;
   activeTasks: number;
   openTasks: number;
+  pausedTasks?: number | undefined;
   stoppedWork?: ChannelStoppedWork[] | undefined;
   failedWork?: ChannelStoppedWork[] | undefined;
   lastMessage: ChannelPreview | null;
@@ -172,8 +173,8 @@ export interface ChannelHistoryScope {
 export type ChannelTaskState = "queued" | "running" | "waiting" | "paused" | "completed" | "failed" | "cancelled";
 
 export interface ChannelTask {
-  /** Read-side projection of the running assignment at this task revision. */
-  activeTurnId?: string;
+  /** The turn that runs this task now, null before that turn starts. Absent from older servers. */
+  activeTurnId?: string | null | undefined;
   retry?: ChannelRetry | undefined;
   id: string;
   channelId: string;
@@ -236,6 +237,7 @@ export interface ChannelSummary extends Channel {
   unreadCount: number;
   activeTasks: number;
   openTasks?: number;
+  pausedTasks?: number | undefined;
   stoppedWork?: ChannelStoppedWork[] | undefined;
   failedWork?: ChannelStoppedWork[] | undefined;
   lastMessage: ChannelPreview | null;
@@ -465,7 +467,7 @@ export function isChannelTask(value: unknown): value is ChannelTask {
     isIdentifier(value.id) &&
     isIdentifier(value.channelId) &&
     isIdentifier(value.rootTaskId) &&
-    (value.activeTurnId === undefined || isIdentifier(value.activeTurnId)) &&
+    (value.activeTurnId === undefined || value.activeTurnId === null || isIdentifier(value.activeTurnId)) &&
     (value.parentTaskId === null || isIdentifier(value.parentTaskId)) &&
     (value.ownerAgentId === null || isIdentifier(value.ownerAgentId)) &&
     isIdentifier(value.requestMessageId) &&
@@ -673,6 +675,7 @@ function isChannelSummary(value: unknown): value is ChannelSummary {
     isCount(value.unreadCount) &&
     isCount(value.activeTasks) &&
     (value.openTasks === undefined || isCount(value.openTasks)) &&
+    (value.pausedTasks === undefined || isCount(value.pausedTasks)) &&
     (value.stoppedWork === undefined || isChannelStoppedWork(value.stoppedWork)) &&
     (value.failedWork === undefined || isChannelStoppedWork(value.failedWork)) &&
     (value.lastMessage === null || isChannelPreview(value.lastMessage)) &&
@@ -725,6 +728,7 @@ function isChannelSideThread(value: unknown): value is ChannelSideThread {
     isCount(value.unreadCount) &&
     isCount(value.activeTasks) &&
     isCount(value.openTasks) &&
+    (value.pausedTasks === undefined || isCount(value.pausedTasks)) &&
     (value.stoppedWork === undefined || isChannelStoppedWork(value.stoppedWork)) &&
     (value.failedWork === undefined || isChannelStoppedWork(value.failedWork)) &&
     (value.lastMessage === null || isChannelPreview(value.lastMessage)) &&

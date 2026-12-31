@@ -30,6 +30,18 @@ export function threadStatus(thread: ChannelSideThread, waits: ThreadWaits): Thr
   return thread.failedWork?.length ? { kind: "failed" } : { kind: "idle" };
 }
 
+/** The work state of a channel's own tasks, for its title card. */
+export function channelWorkLabel(
+  channel: Pick<ChannelSummary, "activeTasks" | "openTasks" | "pausedTasks" | "failedWork" | "stoppedWork">,
+) {
+  if (channel.activeTasks) return "conversation.tasks.section.working";
+  if (channel.openTasks) return "conversation.tasks.section.waiting";
+  if (channel.failedWork?.length) return "remoteDesktop.setup.state.blocked";
+  return channel.pausedTasks || channel.stoppedWork?.length
+    ? "conversation.tasks.state.interrupted"
+    : "conversation.frontPage.idle";
+}
+
 function shownThreads(input: ChannelThreadsInput, channelId: string): ChannelSideThread[] {
   return input.channels
     .threadsOf(channelId)
@@ -37,7 +49,7 @@ function shownThreads(input: ChannelThreadsInput, channelId: string): ChannelSid
     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
 }
 
-function threadItem(thread: ChannelSideThread, waits: ThreadWaits): ThreadItem {
+export function threadItem(thread: ChannelSideThread, waits: ThreadWaits): ThreadItem {
   return {
     id: thread.id,
     kind: thread.archived ? "archived" : "side",
@@ -45,7 +57,7 @@ function threadItem(thread: ChannelSideThread, waits: ThreadWaits): ThreadItem {
     updatedAt: thread.updatedAt,
     status: thread.archived ? { kind: "idle" } : threadStatus(thread, waits),
     unread: thread.archived ? 0 : thread.unreadCount,
-    stopped: Boolean(thread.stoppedWork?.length),
+    stopped: Boolean(thread.pausedTasks || thread.stoppedWork?.length),
   };
 }
 
