@@ -25,26 +25,58 @@ index 1faccf5a..72887dc0 100644
    --openbot-paper-text: #141414;
    --openbot-paper-text-muted: rgba(20, 20, 20, 0.52);
 diff --git a/packages/contracts/src/ipc-chat-channels.ts b/packages/contracts/src/ipc-chat-channels.ts
-index c6bb515e..d8dbb6e4 100644
+index c6bb515e..2a9f0655 100644
 --- a/packages/contracts/src/ipc-chat-channels.ts
 +++ b/packages/contracts/src/ipc-chat-channels.ts
-@@ -172,6 +172,8 @@ export interface ChannelHistoryScope {
+@@ -140,6 +140,7 @@ export interface ChannelSideThread {
+   unreadCount: number;
+   activeTasks: number;
+   openTasks: number;
++  pausedTasks?: number | undefined;
+   stoppedWork?: ChannelStoppedWork[] | undefined;
+   failedWork?: ChannelStoppedWork[] | undefined;
+   lastMessage: ChannelPreview | null;
+@@ -172,6 +173,8 @@ export interface ChannelHistoryScope {
  export type ChannelTaskState = "queued" | "running" | "waiting" | "paused" | "completed" | "failed" | "cancelled";
  
  export interface ChannelTask {
-+  /** Read-side projection of the running assignment at this task revision. */
-+  activeTurnId?: string;
++  /** The turn that runs this task now, null before that turn starts. Absent from older servers. */
++  activeTurnId?: string | null | undefined;
    retry?: ChannelRetry | undefined;
    id: string;
    channelId: string;
-@@ -463,6 +465,7 @@ export function isChannelTask(value: unknown): value is ChannelTask {
+@@ -234,6 +237,7 @@ export interface ChannelSummary extends Channel {
+   unreadCount: number;
+   activeTasks: number;
+   openTasks?: number;
++  pausedTasks?: number | undefined;
+   stoppedWork?: ChannelStoppedWork[] | undefined;
+   failedWork?: ChannelStoppedWork[] | undefined;
+   lastMessage: ChannelPreview | null;
+@@ -463,6 +467,7 @@ export function isChannelTask(value: unknown): value is ChannelTask {
      isIdentifier(value.id) &&
      isIdentifier(value.channelId) &&
      isIdentifier(value.rootTaskId) &&
-+    (value.activeTurnId === undefined || isIdentifier(value.activeTurnId)) &&
++    (value.activeTurnId === undefined || value.activeTurnId === null || isIdentifier(value.activeTurnId)) &&
      (value.parentTaskId === null || isIdentifier(value.parentTaskId)) &&
      (value.ownerAgentId === null || isIdentifier(value.ownerAgentId)) &&
      isIdentifier(value.requestMessageId) &&
+@@ -670,6 +675,7 @@ function isChannelSummary(value: unknown): value is ChannelSummary {
+     isCount(value.unreadCount) &&
+     isCount(value.activeTasks) &&
+     (value.openTasks === undefined || isCount(value.openTasks)) &&
++    (value.pausedTasks === undefined || isCount(value.pausedTasks)) &&
+     (value.stoppedWork === undefined || isChannelStoppedWork(value.stoppedWork)) &&
+     (value.failedWork === undefined || isChannelStoppedWork(value.failedWork)) &&
+     (value.lastMessage === null || isChannelPreview(value.lastMessage)) &&
+@@ -722,6 +728,7 @@ function isChannelSideThread(value: unknown): value is ChannelSideThread {
+     isCount(value.unreadCount) &&
+     isCount(value.activeTasks) &&
+     isCount(value.openTasks) &&
++    (value.pausedTasks === undefined || isCount(value.pausedTasks)) &&
+     (value.stoppedWork === undefined || isChannelStoppedWork(value.stoppedWork)) &&
+     (value.failedWork === undefined || isChannelStoppedWork(value.failedWork)) &&
+     (value.lastMessage === null || isChannelPreview(value.lastMessage)) &&
 diff --git a/packages/contracts/src/ipc-conversation-plan.ts b/packages/contracts/src/ipc-conversation-plan.ts
 index 6a822225..a352520a 100644
 --- a/packages/contracts/src/ipc-conversation-plan.ts
@@ -66,6 +98,58 @@ index 6a822225..a352520a 100644
      Array.isArray(value.steps) &&
      value.steps.length <= CONVERSATION_PLAN_STEP_LIMIT &&
      value.steps.every(isConversationPlanStep)
+diff --git a/packages/contracts/src/team-protocol/channel-stopped-work-v1.ts b/packages/contracts/src/team-protocol/channel-stopped-work-v1.ts
+index 4bea1f47..6605d521 100644
+--- a/packages/contracts/src/team-protocol/channel-stopped-work-v1.ts
++++ b/packages/contracts/src/team-protocol/channel-stopped-work-v1.ts
+@@ -26,6 +26,12 @@ function endedWork(value: unknown): TeamProtocolV2Json {
+   return value.map(stop);
+ }
+ 
++function pausedCount(value: unknown): number {
++  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
++    throw new Error("Invalid channel paused tasks.");
++  return value;
++}
++
+ function withStoppedWork(projected: TeamProtocolV2Json[], source: unknown): TeamProtocolV2Json[] {
+   if (!isValueArray(source)) return projected;
+   return projected.map((summary, index) => {
+@@ -35,10 +41,23 @@ function withStoppedWork(projected: TeamProtocolV2Json[], source: unknown): Team
+       ...summary,
+       ...(original.stoppedWork === undefined ? {} : { stoppedWork: endedWork(original.stoppedWork) }),
+       ...(original.failedWork === undefined ? {} : { failedWork: endedWork(original.failedWork) }),
++      ...(original.pausedTasks === undefined ? {} : { pausedTasks: pausedCount(original.pausedTasks) }),
+     };
+   });
+ }
+ 
++function withActiveTurns(projected: TeamProtocolV2Json[], source: unknown): TeamProtocolV2Json[] {
++  if (!isValueArray(source)) return projected;
++  return projected.map((task, index) => {
++    const original = source[index];
++    if (!isDynamicRecord(task) || !isDynamicRecord(original) || original.activeTurnId === undefined) return task;
++    const turn = original.activeTurnId;
++    if (turn !== null && (!isString(turn) || !turn.length || turn.length > 128))
++      throw new Error("Invalid channel active turn.");
++    return { ...task, activeTurnId: turn };
++  });
++}
++
+ export function withChannelStoppedWork(
+   path: string,
+   projected: TeamProtocolV2Json,
+@@ -46,6 +65,10 @@ export function withChannelStoppedWork(
+ ): TeamProtocolV2Json {
+   const pathname = teamRoutePathname(path);
+   if (pathname === CHANNEL_ROUTES.list && Array.isArray(projected)) return withStoppedWork(projected, source);
++  if (pathname === CHANNEL_ROUTES.read && isDynamicRecord(projected) && isDynamicRecord(source))
++    return Array.isArray(projected.tasks)
++      ? { ...projected, tasks: withActiveTurns(projected.tasks, source.tasks) }
++      : projected;
+   if (pathname !== CHANNEL_THREADS_ROUTES.list || !isDynamicRecord(projected) || !isDynamicRecord(source))
+     return projected;
+   return Array.isArray(projected.threads)
 diff --git a/packages/i18n/src/messages/ar/conversation.ts b/packages/i18n/src/messages/ar/conversation.ts
 index 45684b19..aaf6d1f5 100644
 --- a/packages/i18n/src/messages/ar/conversation.ts
@@ -372,6 +456,27 @@ index b80570ec..c45d0feb 100644
    "conversation.globalSearch.title": "在 OpenBot 中搜索",
    "conversation.globalSearch.filter": "过滤结果",
    "conversation.globalSearch.tab.all": "所有",
+diff --git a/packages/team-client/src/channel-notifications.ts b/packages/team-client/src/channel-notifications.ts
+index 0633894b..cd1e8341 100644
+--- a/packages/team-client/src/channel-notifications.ts
++++ b/packages/team-client/src/channel-notifications.ts
+@@ -151,7 +151,7 @@ export function withSideThreadSummaries(
+ 
+ export function sideThreadSummary(parent: ChannelSummary, thread: ChannelSideThread): ChannelSummary {
+   const { id, parentChannelId, title, archived, createdAt } = thread;
+-  const { unreadCount, activeTasks, openTasks, stoppedWork, failedWork, lastMessage, threads } = thread;
++  const { unreadCount, activeTasks, openTasks, pausedTasks, stoppedWork, failedWork, lastMessage, threads } = thread;
+   return {
+     ...parent,
+     id,
+@@ -162,6 +162,7 @@ export function sideThreadSummary(parent: ChannelSummary, thread: ChannelSideThr
+     unreadCount,
+     activeTasks,
+     openTasks,
++    pausedTasks,
+     stoppedWork,
+     failedWork,
+     lastMessage,
 diff --git a/packages/ui/package.json b/packages/ui/package.json
 index f415f171..156e0b13 100644
 --- a/packages/ui/package.json
@@ -703,6 +808,44 @@ index 9e5869d1..a1ba51a3 100644
  function SlidingTabsContentSlot(props: SlidingTabsContentSlotProps) {
    const others = omit(props, "class", "children");
    return (
+diff --git a/scripts/channel-notifications-e2e.ts b/scripts/channel-notifications-e2e.ts
+index 9d3ffbb9..539b2511 100644
+--- a/scripts/channel-notifications-e2e.ts
++++ b/scripts/channel-notifications-e2e.ts
+@@ -732,6 +732,25 @@ try {
+     changed(night.id);
+     await settle();
+     const afterStop = await readWire(v10);
++    const pausedCounts = [
++      channels.store.list("member", false).find((item) => item.id === night.id)?.pausedTasks,
++      decodeChannelSummaries(
++        teamSideRouteCodec(CHANNEL_ROUTES.list)?.response(
++          CHANNEL_ROUTES.list,
++          200,
++          (
++            await wire(port, {
++              capabilities: v10,
++              protocol: TEAM_PROTOCOL_V10,
++              token,
++              method: "GET",
++              path: CHANNEL_ROUTES.list,
++            })
++          ).body,
++          { channelAttention: true, channelStoppedWork: true },
++        ),
++      ).find((item) => item.id === night.id)?.pausedTasks,
++    ];
+ 
+     const helper = await runCauseEffect(
+       agentStore.createAgent({
+@@ -801,6 +820,7 @@ try {
+     assert.deepEqual(sent.older, { channel: undefined, thread: undefined });
+     assert.equal(hidden?.stoppedWork, undefined, "A member sees a stop of a hidden agent.");
+     assert.deepEqual(afterStop, { channel: undefined, thread: undefined });
++    assert.deepEqual(pausedCounts, [3, 3], "The list does not count the work that a person stopped.");
+     const helperTitle = english("notification.channelTitle", { agent: helper.name, channel: pair.name });
+     assert.deepEqual(contents(besideMutedStop), [[helperTitle, body]], "A muted agent's stop hid another stop.");
+     assert.deepEqual(
 diff --git a/src/backend/agent/turn-lifecycle.ts b/src/backend/agent/turn-lifecycle.ts
 index 90db8877..05bb3aae 100644
 --- a/src/backend/agent/turn-lifecycle.ts
@@ -774,11 +917,92 @@ index 90db8877..05bb3aae 100644
      this.#itemTurns.delete(`${turnId}:plan`);
      this.#conversation.emitConversation(snapshot);
    }
+diff --git a/src/backend/channel-service.ts b/src/backend/channel-service.ts
+index bea1976f..ad1f03ae 100644
+--- a/src/backend/channel-service.ts
++++ b/src/backend/channel-service.ts
+@@ -99,6 +99,7 @@ import {
+   type ChannelContext,
+   ChannelStore,
+   channelRoutingText,
++  PARENT_REQUEST_CHANGED,
+ } from "./channel-store";
+ import type { CommittedChannelAttachments, DeliveryContext, MailboxStore } from "./mailbox-store";
+ import { type MessageDeleteAccess, MessageDeleteRefused } from "./message-delete";
+@@ -5740,7 +5741,6 @@ const ACTIVE_ASSIGNMENT_STATES: readonly ChannelAssignment["state"][] = ["starti
+ const UNFINISHED_TASK_STATES: readonly ChannelTask["state"][] = ["queued", "running", "waiting", "paused"];
+ const STOPPED_TASK_STATES: readonly ChannelTask["state"][] = ["paused", "failed", "cancelled"];
+ const FAILED_PART_CHARACTERS = 300;
+-const PARENT_REQUEST_CHANGED = "The parent request changed.";
+ function channelCandidate(message: ConversationMessage): boolean {
+   return (
+     message.author === "assistant" ||
 diff --git a/src/backend/channel-store.ts b/src/backend/channel-store.ts
-index a5d52414..2c3fab35 100644
+index a5d52414..dc892696 100644
 --- a/src/backend/channel-store.ts
 +++ b/src/backend/channel-store.ts
-@@ -1521,6 +1521,19 @@ export class ChannelStore {
+@@ -113,8 +113,13 @@ const OLDER_EXTENT_FROM_START_SQL = `SELECT COUNT(*) AS older_count,
+      WHERE channel_id = ? AND ${SHOWN_MESSAGE_SQL} ORDER BY sequence LIMIT 1) AS oldest_at
+   FROM projection_channel_messages WHERE channel_id = ? AND sequence < ? AND ${SHOWN_MESSAGE_SQL}`;
+ 
++/** The error of a subtask that a changed request replaced. */
++export const PARENT_REQUEST_CHANGED = "The parent request changed.";
++
+ const TASK_COUNTS_COLUMNS_SQL = `COALESCE(SUM(json_extract(task_json, '$.state') = 'running'), 0) AS running,
+     COALESCE(SUM(json_extract(task_json, '$.state') IN ('queued', 'waiting', 'running')), 0) AS open,
++    COALESCE(SUM(json_extract(task_json, '$.state') = 'paused'
++      AND json_extract(task_json, '$.error') IS NOT '${PARENT_REQUEST_CHANGED}'), 0) AS paused,
+     json_group_array(json_object(
+       'agentId', json_extract(task_json, '$.ownerAgentId'), 'at', json_extract(task_json, '$.unexpectedStop.at')
+     )) FILTER (WHERE json_extract(task_json, '$.state') = 'paused'
+@@ -173,6 +178,7 @@ const TASK_COUNTS_ALL_WITHOUT_AGENTS_SQL = `SELECT channel_id, ${TASK_COUNTS_COL
+ interface TaskCounts {
+   running: number;
+   open: number;
++  paused: number;
+   stoppedWork: ChannelStoppedWork[];
+   failedWork: ChannelStoppedWork[];
+ }
+@@ -180,6 +186,7 @@ interface TaskCounts {
+ const EMPTY_TASK_COUNTS: TaskCounts = {
+   running: 0,
+   open: 0,
++  paused: 0,
+   stoppedWork: [],
+   failedWork: [],
+ };
+@@ -188,10 +195,12 @@ function taskCountsFromRow(row: DynamicRecord | null | undefined): TaskCounts {
+   if (!row) return EMPTY_TASK_COUNTS;
+   const running = Number(row.running ?? 0);
+   const open = Number(row.open ?? 0);
++  const paused = Number(row.paused ?? 0);
+   const stoppedWork = stoppedWorkOf(row.stopped);
+   const failedWork = stoppedWorkOf(row.failed);
+-  if (running === 0 && open === 0 && stoppedWork.length === 0 && failedWork.length === 0) return EMPTY_TASK_COUNTS;
+-  return { running, open, stoppedWork, failedWork };
++  if (running === 0 && open === 0 && paused === 0 && stoppedWork.length === 0 && failedWork.length === 0)
++    return EMPTY_TASK_COUNTS;
++  return { running, open, paused, stoppedWork, failedWork };
+ }
+ 
+ function stoppedWorkOf(stopped: unknown): ChannelStoppedWork[] {
+@@ -1016,6 +1025,7 @@ export class ChannelStore {
+         unreadCount: unreadCountsByChannel.get(channel.id) ?? 0,
+         activeTasks: tasks.running,
+         openTasks: tasks.open,
++        ...(tasks.paused ? { pausedTasks: tasks.paused } : {}),
+         ...(tasks.stoppedWork.length ? { stoppedWork: tasks.stoppedWork } : {}),
+         ...(tasks.failedWork.length ? { failedWork: tasks.failedWork } : {}),
+         lastMessage: latest ? channelPreview(latest, names) : null,
+@@ -1145,6 +1155,7 @@ export class ChannelStore {
+         unreadCount: unreadCountsByChannel.get(channel.id) ?? 0,
+         activeTasks: tasks.running,
+         openTasks: tasks.open,
++        ...(tasks.paused ? { pausedTasks: tasks.paused } : {}),
+         ...(tasks.stoppedWork.length ? { stoppedWork: tasks.stoppedWork } : {}),
+         ...(tasks.failedWork.length ? { failedWork: tasks.failedWork } : {}),
+         lastMessage: latest ? channelPreview(latest, names) : null,
+@@ -1521,6 +1532,18 @@ export class ChannelStore {
      return page.olderCursor === null ? page : { ...page, ...this.olderExtent(channelId, page.olderCursor) };
    }
  
@@ -787,18 +1011,17 @@ index a5d52414..2c3fab35 100644
 +    const assignments = this.assignmentsInStates(channelId, ["running"]);
 +    return tasks.map((task) => {
 +      if (task.state !== "running" || !task.ownerAgentId) return task;
-+      const matches = assignments.filter((item) =>
-+        item.taskId === task.id && item.agentId === task.ownerAgentId && item.taskRevision === task.revision
++      const matches = assignments.filter(
++        (item) => item.taskId === task.id && item.agentId === task.ownerAgentId && item.taskRevision === task.revision,
 +      );
-+      const turnId = matches.length === 1 && matches[0]?.turnId;
-+      return turnId ? { ...task, activeTurnId: turnId } : task;
++      return { ...task, activeTurnId: (matches.length === 1 && matches[0]?.turnId) || null };
 +    });
 +  }
 +
    shownPage(channelId: string, before?: number): ChannelPage {
      const page = this.pageWithoutTasks(channelId, before);
      const tasks =
-@@ -1528,7 +1541,7 @@ export class ChannelStore {
+@@ -1528,7 +1551,7 @@ export class ChannelStore {
          ? this.#newestPageTasks(channelId, page.messages)
          : this.#shownTasks(channelId, page.messages);
      const extent = page.olderCursor === null ? {} : this.olderExtent(channelId, page.olderCursor);
@@ -807,16 +1030,19 @@ index a5d52414..2c3fab35 100644
    }
  
    #newestPageTasks(channelId: string, messages: readonly ChannelMessage[]): ChannelTask[] {
-@@ -1654,7 +1667,7 @@ export class ChannelStore {
+@@ -1654,7 +1677,10 @@ export class ChannelStore {
    }
  
    pageWithoutExtent(channelId: string, before?: number, limit = 100): ChannelPage {
 -    return { ...this.pageWithoutTasks(channelId, before, limit), tasks: this.tasks(channelId) };
-+    return { ...this.pageWithoutTasks(channelId, before, limit), tasks: this.#withRunningTurns(channelId, this.tasks(channelId)) };
++    return {
++      ...this.pageWithoutTasks(channelId, before, limit),
++      tasks: this.#withRunningTurns(channelId, this.tasks(channelId)),
++    };
    }
  
    latestMetaWindow(
-@@ -1749,7 +1762,7 @@ export class ChannelStore {
+@@ -1749,7 +1775,7 @@ export class ChannelStore {
      const newest = kept[0];
      return {
        channel: this.get(channelId),
@@ -851,10 +1077,10 @@ index bf964c41..497bbba5 100644
        onUpdateAgent={updateAgent}
        onSetAgentAvatar={setAgentAvatar}
 diff --git a/src/renderer/src/features/channels/channel-threads.ts b/src/renderer/src/features/channels/channel-threads.ts
-index daf70ee9..1c0f121b 100644
+index daf70ee9..e3fc60f0 100644
 --- a/src/renderer/src/features/channels/channel-threads.ts
 +++ b/src/renderer/src/features/channels/channel-threads.ts
-@@ -20,13 +20,14 @@ export interface ChannelThreadsInput {
+@@ -20,13 +20,26 @@ export interface ChannelThreadsInput {
    waits: () => ThreadWaits;
  }
  
@@ -868,17 +1094,58 @@ index daf70ee9..1c0f121b 100644
 -  return thread.openTasks > 0 ? { kind: "queued" } : { kind: "idle" };
 +  if (thread.openTasks > 0) return { kind: "queued" };
 +  return thread.failedWork?.length ? { kind: "failed" } : { kind: "idle" };
++}
++
++/** The work state of a channel's own tasks, for its title card. */
++export function channelWorkLabel(
++  channel: Pick<ChannelSummary, "activeTasks" | "openTasks" | "pausedTasks" | "failedWork" | "stoppedWork">,
++) {
++  if (channel.activeTasks) return "conversation.tasks.section.working";
++  if (channel.openTasks) return "conversation.tasks.section.waiting";
++  if (channel.failedWork?.length) return "remoteDesktop.setup.state.blocked";
++  return channel.pausedTasks || channel.stoppedWork?.length
++    ? "conversation.tasks.state.interrupted"
++    : "conversation.frontPage.idle";
  }
  
  function shownThreads(input: ChannelThreadsInput, channelId: string): ChannelSideThread[] {
-@@ -44,6 +45,7 @@ function threadItem(thread: ChannelSideThread, waits: ThreadWaits): ThreadItem {
+@@ -36,7 +49,7 @@ function shownThreads(input: ChannelThreadsInput, channelId: string): ChannelSid
+     .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+ }
+ 
+-function threadItem(thread: ChannelSideThread, waits: ThreadWaits): ThreadItem {
++export function threadItem(thread: ChannelSideThread, waits: ThreadWaits): ThreadItem {
+   return {
+     id: thread.id,
+     kind: thread.archived ? "archived" : "side",
+@@ -44,6 +57,7 @@ function threadItem(thread: ChannelSideThread, waits: ThreadWaits): ThreadItem {
      updatedAt: thread.updatedAt,
      status: thread.archived ? { kind: "idle" } : threadStatus(thread, waits),
      unread: thread.archived ? 0 : thread.unreadCount,
-+    stopped: Boolean(thread.stoppedWork?.length),
++    stopped: Boolean(thread.pausedTasks || thread.stoppedWork?.length),
    };
  }
  
+diff --git a/src/renderer/src/features/channels/channels-controller.ts b/src/renderer/src/features/channels/channels-controller.ts
+index 4594184d..43afb04d 100644
+--- a/src/renderer/src/features/channels/channels-controller.ts
++++ b/src/renderer/src/features/channels/channels-controller.ts
+@@ -118,13 +118,14 @@ function channelAction(input: ChannelCommand, creating: boolean, page: ChannelPa
+ }
+ 
+ function summaryWith(summary: ChannelSummary, channel: Channel): ChannelSummary {
+-  const { unreadCount, activeTasks, openTasks, stoppedWork, failedWork, lastMessage, threads } = summary;
++  const { unreadCount, activeTasks, openTasks, pausedTasks, stoppedWork, failedWork, lastMessage, threads } = summary;
+   return {
+     ...channel,
+     unreadCount,
+     activeTasks,
+     lastMessage,
+     ...(openTasks === undefined ? {} : { openTasks }),
++    ...(pausedTasks === undefined ? {} : { pausedTasks }),
+     ...(stoppedWork === undefined ? {} : { stoppedWork }),
+     ...(failedWork === undefined ? {} : { failedWork }),
+     ...(threads === undefined ? {} : { threads }),
 diff --git a/src/renderer/src/features/conversation/ConversationHeader.tsx b/src/renderer/src/features/conversation/ConversationHeader.tsx
 index 82fc0368..ba4ff7e2 100644
 --- a/src/renderer/src/features/conversation/ConversationHeader.tsx
@@ -923,14 +1190,15 @@ index 82fc0368..ba4ff7e2 100644
                onMoveToSide={moveThreadToPanel}
 diff --git a/src/renderer/src/features/conversation/FrontPageHeader.tsx b/src/renderer/src/features/conversation/FrontPageHeader.tsx
 new file mode 100644
-index 00000000..059df0a0
+index 00000000..40974f3b
 --- /dev/null
 +++ b/src/renderer/src/features/conversation/FrontPageHeader.tsx
-@@ -0,0 +1,114 @@
+@@ -0,0 +1,113 @@
 +import { threadWorkLabel } from "@openbot/ui/features/conversation/threads/thread-items";
 +import { MAIN_THREAD_ID } from "@openbot/ui/features/conversation/threads/thread-types";
 +import { useText } from "@openbot/ui/text";
 +import { Show } from "solid-js";
++import { channelWorkLabel } from "../channels/channel-threads";
 +import type { ConversationProps } from "./conversation-types";
 +import { type FrontPageDestination, FrontPageStrip } from "./FrontPageStrip";
 +
@@ -1010,9 +1278,7 @@ index 00000000..059df0a0
 +        ? t(threadWorkLabel(item) ?? "conversation.frontPage.idle")
 +        : data.needsUser(channel?.threads ?? [])
 +          ? t("conversation.tasks.section.needsYou")
-+          : channel?.activeTasks
-+            ? t("conversation.tasks.section.working")
-+            : t("conversation.frontPage.idle"),
++          : t(channel ? channelWorkLabel(channel) : "conversation.frontPage.idle"),
 +      current: header.activeId === tabId,
 +      brief: !group && agentId ? () => data.taskBrief(agentId, id) : undefined,
 +      watchKey: group ? String(channelWorking ?? 0) : (task?.activeTurnId ?? ""),
@@ -1389,15 +1655,17 @@ index 00000000..625cc343
 +<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" stroke-linecap="round" stroke-linejoin="round"><g id="ink2"><g id="i2-board"><path d="M19 41Q48 42 80 40L81 72Q81 80 74 80L26 81Q20 81 20 74Z" fill="#ff624a" stroke="#28222b" stroke-width="4" class="ink-main" /><path d="M20 42L80 41V50L20 51Z" fill="#28222b" stroke="#28222b" stroke-width="3" /><path d="M31 43l-5 6h9l5-6ZM50 43l-5 6h9l5-6ZM69 42l-5 6h9l5-6Z" fill="#fffaf0" stroke="#fffaf0" stroke-width="1" /><path d="M44 57Q45 55 48 57L61 64Q64 66 60 68L46 75Q43 76 43 73Z" fill="#fffaf0" stroke="#28222b" stroke-width="3.3" /><path d="M26 61l.5 9" fill="none" stroke="#fffaf0" stroke-width="2.6" /></g><g id="i2-lid"><path d="M18 42L17 31Q43 29 78 30L80 41Z" fill="#28222b" stroke="#28222b" stroke-width="3" /><path d="M29 32l6 8h9l-6-8ZM48 32l6 7h9l-6-7ZM67 32l6 7h5l-1-7Z" fill="#fffaf0" stroke="#fffaf0" stroke-width="1" /><circle cx="23" cy="37" r="2.4" fill="#fffaf0" /></g><g id="i2-spark"><path d="M70 25l5-8M78 30l7-4M61 24l-1-8" fill="none" stroke="#b83828" stroke-width="3.8" /></g></g></svg>
 diff --git a/src/renderer/src/features/conversation/front-page-brief.test.ts b/src/renderer/src/features/conversation/front-page-brief.test.ts
 new file mode 100644
-index 00000000..6f402ba6
+index 00000000..c1ba0588
 --- /dev/null
 +++ b/src/renderer/src/features/conversation/front-page-brief.test.ts
-@@ -0,0 +1,128 @@
+@@ -0,0 +1,160 @@
 +import type { AgentTask, ConversationMessage } from "@openbot/contracts/ipc";
++import { withChannelStoppedWork } from "@openbot/contracts/team-protocol/channel-stopped-work-v1";
++import { CHANNEL_ROUTES } from "@openbot/contracts/team-protocol/channels-v1";
 +import { sideThreadItem, threadWorkLabel } from "@openbot/ui/features/conversation/threads/thread-items";
 +import { describe, expect, it, vi } from "vitest";
-+import { threadStatus } from "../channels/channel-threads";
-+import { frontPageBrief } from "./front-page-brief";
++import { channelWorkLabel, threadItem, threadStatus } from "../channels/channel-threads";
++import { frontPageBrief, openTurn } from "./front-page-brief";
 +import { pacedRead } from "./front-page-reads";
 +
 +const row = (value: Partial<ConversationMessage>): ConversationMessage => ({
@@ -1503,6 +1771,36 @@ index 00000000..6f402ba6
 +    expect(threadStatus({ ...thread, failedWork }, waits).kind).toBe("failed");
 +    expect(threadStatus({ ...thread, failedWork, activeTasks: 1 }, waits).kind).toBe("working");
 +  });
++  it("shows paused work as stopped", () => {
++    expect(threadWorkLabel(threadItem(thread, waits))).toBe("common.done");
++    expect(threadWorkLabel(threadItem({ ...thread, pausedTasks: 1 }, waits))).toBe(
++      "conversation.tasks.state.interrupted",
++    );
++  });
++  it("shows failed and paused main work on the channel title", () => {
++    const channel = { activeTasks: 0, openTasks: 0 };
++    expect(channelWorkLabel(channel)).toBe("conversation.frontPage.idle");
++    expect(channelWorkLabel({ ...channel, failedWork })).toBe("remoteDesktop.setup.state.blocked");
++    expect(channelWorkLabel({ ...channel, pausedTasks: 1 })).toBe("conversation.tasks.state.interrupted");
++    expect(channelWorkLabel({ ...channel, failedWork, activeTasks: 1 })).toBe("conversation.tasks.section.working");
++  });
++});
++
++describe("openTurn", () => {
++  it("gets the running turn from remote servers", () => {
++    const sent = (activeTurnId?: string | null) =>
++      withChannelStoppedWork(CHANNEL_ROUTES.read, { tasks: [{ id: "a" }] }, { tasks: [{ id: "a", activeTurnId }] });
++    expect(sent("t2")).toEqual({ tasks: [{ id: "a", activeTurnId: "t2" }] });
++    expect(sent(null)).toEqual({ tasks: [{ id: "a", activeTurnId: null }] });
++    expect(sent()).toEqual({ tasks: [{ id: "a" }] });
++  });
++  it("names the turn of a remote task only while that turn runs", () => {
++    expect(openTurn(note)).toBe("t2");
++    expect(openTurn(row({ status: "streaming", text: "Hi" }))).toBe("t2");
++    expect(openTurn(reply)).toBeNull();
++    expect(openTurn({ ...note, status: "interrupted" })).toBeNull();
++    expect(openTurn({ ...note, status: "failed" })).toBeNull();
++  });
 +});
 +
 +describe("pacedRead", () => {
@@ -1523,10 +1821,10 @@ index 00000000..6f402ba6
 +});
 diff --git a/src/renderer/src/features/conversation/front-page-brief.ts b/src/renderer/src/features/conversation/front-page-brief.ts
 new file mode 100644
-index 00000000..258f6414
+index 00000000..14527e8c
 --- /dev/null
 +++ b/src/renderer/src/features/conversation/front-page-brief.ts
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,51 @@
 +import { type ConversationMessage, isAgentAnswer } from "@openbot/contracts/ipc";
 +import { markdownPreviewSource, markdownPreviewText } from "@openbot/contracts/markdown-preview-text";
 +
@@ -1543,6 +1841,16 @@ index 00000000..258f6414
 +}
 +
 +const LIMIT = 600;
++/**
++ * Older remote servers do not send activeTurnId, so the newest message names the turn unless that turn ended.
++ * A finished note cannot show that its turn was stopped, so a retry there can show the old note until the next one.
++ */
++export function openTurn(newest: ConversationMessage): string | null | undefined {
++  const { status, turnId } = newest;
++  const ended = status === "interrupted" || status === "failed" || (status === "completed" && isAgentAnswer(newest));
++  return ended ? null : turnId;
++}
++
 +const plain = (text: string) => markdownPreviewText(markdownPreviewSource(text));
 +
 +export function frontPageBrief(messages: readonly ConversationMessage[], turn?: string | null): FrontPageBrief {
@@ -1640,10 +1948,10 @@ index 00000000..ae58f471
 +<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" stroke-linecap="round" stroke-linejoin="round"><g id="ink3"><g stroke-linecap="round" stroke-linejoin="round"><g transform="translate(2 2) scale(.96)"><path d="M23 51 Q10 44 17 29 C23 16 53 11 62 26 Q75 50 39 55 L22 64Z" fill="#fffaf0" stroke="#28222b" stroke-width="4" /><path d="M27 36l7 6 13-15" fill="none" stroke="#df530d" stroke-width="5.5" /><path d="M69 74 C49 80 32 71 38 53 C42 39 72 33 82 48 Q91 61 78 71 L82 82Z" fill="#ff7828" stroke="#28222b" stroke-width="4" /><path d="M54 52L68 65M67 51L55 66" fill="none" stroke="#28222b" stroke-width="5" /><path d="M73 46q5 2 6 7" fill="none" stroke="#fffaf0" stroke-width="2" /><path d="M70 31l6-8M76 35l8-3M31 72l-5 5" fill="none" stroke="#e55d12" stroke-width="3" /></g></g></g></svg>
 diff --git a/src/renderer/src/features/conversation/front-page-source.ts b/src/renderer/src/features/conversation/front-page-source.ts
 new file mode 100644
-index 00000000..6cff016a
+index 00000000..bdec6a8a
 --- /dev/null
 +++ b/src/renderer/src/features/conversation/front-page-source.ts
-@@ -0,0 +1,216 @@
+@@ -0,0 +1,214 @@
 +import { type ChannelPage, type ConversationSnapshot, isAgentAnswer } from "@openbot/contracts/ipc";
 +import { currentText } from "@openbot/ui/text";
 +import { createSignal, onSettled } from "solid-js";
@@ -1656,7 +1964,7 @@ index 00000000..6cff016a
 +import { useServerScope } from "../servers/server-scope";
 +import { useServers } from "../servers/servers-context";
 +import { conversationPort } from "./conversation-port";
-+import { type FrontPageBrief, frontPageBrief } from "./front-page-brief";
++import { type FrontPageBrief, frontPageBrief, openTurn } from "./front-page-brief";
 +import { pacedRead } from "./front-page-reads";
 +
 +export interface FrontPageLine extends FrontPageBrief {
@@ -1769,9 +2077,7 @@ index 00000000..6cff016a
 +      const own = rows.filter((item) => item.taskId === entry.id && item.author.id === live.author.id);
 +      const brief = frontPageBrief(
 +        own.map((item) => item.message),
-+        // Remote servers do not send activeTurnId. A finished answer there belongs to an earlier turn.
-+        entry.activeTurnId ??
-+          (isAgentAnswer(live.message) && live.message.status === "completed" ? null : live.message.turnId),
++        entry.activeTurnId === undefined ? openTurn(live.message) : entry.activeTurnId,
 +      );
 +      if (brief.now || brief.waiting) return { author: live.author.name, ownerId: live.author.id, ...brief };
 +    }
